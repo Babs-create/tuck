@@ -47,7 +47,13 @@
 //          (+1 = normal jump, +2 = needs a SUPER LEAP)
 //  Things: b.o(type, z, x, extra)        b.gems(z, x, n)   b.arc(z, x, n)
 //          b.crate(z, x, kind, level)    kind: crate q bounce tnt mask iron nitro switch ghost
-//          b.quick(n) quicksand.  Level flags: chase: {speed}, cart: true
+//          b.ledge(z, x) spirit-gem pillar (double jump)   b.seal(z, x, item) super-pounce seal
+//          b.quick(n) quicksand.  b.ice(n) slippery ice.
+//          Level flags: chase: {speed, kind: 'snowball'}, cart: true, ride: 'hog' | 'raft' | 'sled', bonusStage: 'A' | 'B' | 'C'
+//          New types: log (jump it), herd(kind, side), icicle, bonus (side-view bonus totem), penguin, snowman, driftlog, yeti
+//          crate kind 'rock' = boulder obstacle for rides
+//          Hazards: boulder(phase) roller(len, period) blade(phase) geyser(phase) shieldbug (dive to crack)
+//          b.gemStairs(z, x, color) colored gem path + vault   cgem(color) colored gem   b.sign(z, x, text)
 //  Types:  start exit check sign gem idol map heart mound(item) sandwall
 //          glyph gate dart(side) spikes lift(dz/dx) torch
 //          scarab frog bat cobra guardian scorpion vulture mummy flytrap piranha(side) boss sphinx
@@ -64,16 +70,49 @@ function Builder() {
   b.water = (n, o = {}) => push(n, o, 'water');
   b.pit = (n, o = {}) => push(n, o, 'pit');
   b.quick = (n, o = {}) => push(n, o, 'quick');
+  b.ice = (n, o = {}) => push(n, o, 'ice');
   b.up = (d = 1) => { b.h += d; };
   b.down = (d = 1) => { b.h -= d; };
   b.o = (type, z, x = 0, e = {}) => { b.objs.push(Object.assign({ type, z: z + 0.5, x }, e)); };
   b.gems = (z, x, n, dz = 1) => { for (let i = 0; i < n; i++) b.o('gem', z + i * dz, x); };
   b.arc = (z, x, n) => { for (let i = 0; i < n; i++) { const t = n > 1 ? i / (n - 1) : 0.5; b.o('gem', z + i, x, { y: Math.sin(t * Math.PI) * 1.4 }); } };
   b.crate = (z, x, kind = 'crate', level = 0) => b.o('crate', z, x, { kind, level });
+  // spirit ledge: a pillar 4 blocks tall (needs DOUBLE JUMP) with a Spirit Gem on top
+  b.ledge = (z, x) => { for (const dz of [0, 1]) for (let l = 0; l < 4; l++) b.crate(z + dz, x, 'spirit', l); b.o('spirit', z + 0.5, x, { y: 3.2, need: 'djump' }); b.o('gem', z, x, { y: 3.4 }); b.o('gem', z + 1, x, { y: 3.4 }); };
+  // seal: unbreakable stone that only a SUPER POUNCE can crack. item: spirit or cache
+  b.seal = (z, x, item = 'cache') => b.o('crate', z, x, { kind: 'seal', level: 0, item });
+  // colored gem path: crystal stairs that only appear once you own that colored gem, with a gem vault on top
+  b.gemStairs = (z, x, color) => { for (let k = 0; k < 5; k++) for (let l = 0; l <= k; l++) b.o('crate', z + k, x, { kind: 'cr_' + color, level: l }); b.o('vault', z + 4, x, { y: 4.0, color }); };
+  b.sign = (z, x, text) => b.o('sign', z, x, { text });
   return b;
 }
 
 const THEMES = {
+  snow: {
+    bg: 'snow', sky: ['#3a4a8a', '#5a6ab0', '#8aa0d8', '#c0d4f4', '#eef6ff'], far: '#a8b8e0', fog: '#d8e4f6',
+    path: '#f2f6fe', path2: '#e2eaf6', edge: '#a8c4e4', wall: '#c8d8f2', wall2: '#aac0e0', wallTop: '#ffffff', outer: '#e6eef8', abyss: '#1a2440',
+    ice: '#a8e4ff', ice2: '#8ad0f4', water: '#5ab4ea', water2: '#3a94d2', deco: 'pine'
+  },
+  icecave: {
+    bg: 'tomb', sky: ['#060a18', '#0c1428', '#122038', '#182a48', '#1e3456'], far: '#14233c', fog: '#0e1a30', dark: true,
+    path: '#7a9cc8', path2: '#6a8cb8', edge: '#a8e0ff', wall: '#4a6c9c', wall2: '#3c5c8a', wallTop: '#8ac0f0', outer: '#0c1626', abyss: '#04060e',
+    ice: '#a8e4ff', ice2: '#8ad0f4', deco: 'crystal'
+  },
+  summit: {
+    bg: 'snow', sky: ['#2a1a4a', '#4a2a6a', '#7a4a8a', '#b88ab8', '#e8d0e8'], far: '#8a7aa8', fog: '#c8b8d8',
+    path: '#e8eef8', path2: '#d8e2f0', edge: '#a8c4e4', wall: '#b8c8e4', wall2: '#9ab0d4', wallTop: '#ffffff', outer: '#dce6f4', abyss: '#1a1430',
+    ice: '#a8e4ff', ice2: '#8ad0f4', deco: 'pine'
+  },
+  aurora: {
+    bg: 'snow', sky: ['#081430', '#0e3a4a', '#1a7a6a', '#5ac0a0', '#a8f0c8'], far: '#2a4a6a', fog: '#3a6a7a',
+    path: '#d8f0f8', path2: '#c4e2ee', edge: '#8affd0', wall: '#6ac0c8', wall2: '#4aa0b0', wallTop: '#c8fff0', outer: '#1a3a4a', abyss: '#04101c',
+    ice: '#a8f4ff', ice2: '#7ad8f0', deco: 'crystal'
+  },
+  nile: {
+    bg: 'desert', sky: ['#3a3a8a', '#6a5aaa', '#e07aa0', '#ffb070', '#ffe8a0'], far: '#b8804a', fog: '#e8b088',
+    path: '#e8c078', path2: '#d8ae64', edge: '#5fbf3a', wall: '#4aa848', wall2: '#3a8a3a', wallTop: '#6fd070', outer: '#d8b070',
+    water: '#3ac0e8', water2: '#2a9ad0', deco: 'palm'
+  },
   desert: {
     bg: 'desert', sky: ['#4a2a6a', '#a84a6a', '#f07a4a', '#ffb060', '#ffe8a0'], far: '#c8804a', fog: '#f0a878',
     path: '#e8c078', path2: '#d8ae64', edge: '#c08a48', wall: '#d8a060', wall2: '#c08a48', wallTop: '#f0c080', outer: '#c88a50', abyss: '#3a1a10',
@@ -112,6 +151,55 @@ const THEMES = {
   }
 };
 
+// side-view bonus stages: # ground  = platform  c crate  q ? crate  b bounce  n jade  i iron  g gem  S start  E exit
+const BONUS = {
+  "A": [
+  "........................................................",
+  "........................................................",
+  "............................g...c.......................",
+  "..............................gcccgg....................",
+  "............................g.======....................",
+  ".................ggggg..................................",
+  ".................=====..................................",
+  ".......ggg....q........................ggg..............",
+  "...ggg.......ccc.......ggg..................c..gggg.....",
+  ".S..........ccccc...........b.......n.......i.q......E..",
+  "#######...#############...#############...##############",
+  "#######...#############...#############...##############",
+  "#######...#############...#############...##############"
+  ],
+  "B": [
+  "........................................................",
+  ".................................g......................",
+  "........................................................",
+  ".................................g......................",
+  "........................................................",
+  ".................................b.gg...................",
+  "...............ggg.q..ggg.c..gg====.....................",
+  "............cc....====....cc..........ngg...............",
+  "...........====..........====........====....c.ggg......",
+  ".S...cq.....................................ccc.....E...",
+  "#########.................................##############",
+  "#########.................................##############",
+  "#########.................................##############"
+  ],
+  "C": [
+  "............................................................",
+  "............................................................",
+  "............................................................",
+  ".......................g.ggcqggg............................",
+  "........................========............................",
+  "............ggggg......g....................................",
+  "....ggg...q======...........................................",
+  ".........cc...........................c.......ggg...........",
+  "........ccc........................c..cc.............ggg....",
+  ".S...n..ccc........cin.b...........cn.ccc.n........qc....E..",
+  "##############...#############...#############...###########",
+  "##############...#############...#############...###########",
+  "##############...#############...#############...###########"
+  ]
+  };
+
 const REGIONS = [];
 
 // ---------------------------------------------------------------------
@@ -129,10 +217,11 @@ REGIONS.push({
     { id: 'jB', x: 34, y: 292, level: 'jB', reqPieces: true, bonus: true },
     { id: 'j5', x: 186, y: 282, level: 'j5', req: ['j4'] },
     { id: 'j6', x: 112, y: 190, level: 'j6', req: ['j5'], boss: true },
+    { id: 'j7', x: 222, y: 372, level: 'j7', req: ['j3'] },
     { id: 'jdock', x: 200, y: 92, req: ['j6'], airship: 'desert', name: 'Airship Dock' }
   ],
   zones: [[548, 640], [478, 548], [400, 478], [318, 400], [0, 318]],
-  edges: [['j1', 'j2'], ['j2', 'j3'], ['j3', 'j4'], ['j4', 'j5'], ['j5', 'j6'], ['j4', 'jB'], ['j6', 'jdock']],
+  edges: [['j1', 'j2'], ['j2', 'j3'], ['j3', 'j4'], ['j4', 'j5'], ['j5', 'j6'], ['j4', 'jB'], ['j6', 'jdock'], ['j3', 'j7']],
   levels: {
     // ---------------- 1-1 Canopy Trail (tutorial) ----------------
     j1: {
@@ -168,16 +257,18 @@ REGIONS.push({
         b.down(2); b.path(6); b.o('bat', 82, 0, { y: 1.8 });
         b.pit(3); b.arc(83, 0, 5);
         b.path(24, { curve: 0.4 });
-        b.o('sign', 88, 1.7, { t: 6 }); b.o('glyph', 92, -1.5); b.o('gate', 98);
+        b.o('sign', 88, 1.7, { t: 6 }); b.o('glyph', 92, -1.5); b.o('gate', 98); b.ledge(95, 1.2); b.seal(10, -1.5);
         b.o('idol', 101, 0); b.crate(103, -1); b.crate(103, 1); b.crate(104, 0); b.crate(104, 0, 'crate', 1);
         b.o('exit', 107);
       }
     },
     // ---------------- 1-2 Burrow Hollows ----------------
     j2: {
-      name: 'Burrow Hollows',
+      bonusStage: 'A', name: 'Burrow Hollows',
       signs: ['Burrow Hollows! Sand mounds everywhere. Jump and DIVE (K) to dig. DASH (K) through sand walls.'],
       build(b) {
+        b.gemStairs(1, 1.7, 'green'); b.o('shieldbug', 40, 0); b.sign(37, 2.4, 'A shield beetle! Spins and stomps bounce off its steel shell. Jump, then POUNCE down on it to crack it!'); b.o('roller', 99, 0, { len: 8, period: 2.6 }); b.sign(89, -2.2, 'Rolling logs! Jump over each one as it tumbles toward you.');
+        b.o('bonus', 23, -1.9);
         b.w = 5;
         b.path(8); b.o('start', 1); b.o('sign', 3, -2.2, { t: 0 }); b.gems(4, 0, 3);
         b.sand(16);
@@ -194,7 +285,7 @@ REGIONS.push({
         b.up(1); b.sand(10);
         b.o('check', 62, 2.2); b.crate(64, -1.5); b.crate(64, 1.5); b.o('mound', 65, 0, { item: 'idol' }); b.o('scarab', 66, -1.5); b.o('sandwall', 68);
         b.down(1); b.pit(2); b.arc(70, 0, 4);
-        b.path(10); b.crate(75, 0, 'mask'); b.o('bat', 80, 0, { y: 1.8 });
+        b.path(10); b.crate(75, 0, 'mask'); b.o('bat', 80, 0, { y: 1.8 }); b.ledge(77, 1.6); b.seal(26, 2);
         b.up(2); b.sand(8); b.o('mound', 87, 0, { item: 'idol' }); b.gems(84, -1.5, 3);
         b.down(2); b.path(12); b.o('heart', 93, 0); b.o('scarab', 96, 0); b.crate(98, -1); b.crate(98, 1); b.o('exit', 100);
       }
@@ -204,13 +295,14 @@ REGIONS.push({
       name: 'Swamp Ruins', theme: 'swamp',
       signs: ['Poison swamp water stings! Ride the stone lifts and hop across the stepping stones. Spin to swat cobra venom.'],
       build(b) {
+        b.o('geyser', 64, -1); b.arc(63, -1, 3); b.o('gem', 64, -1, { y: 3.6 }); b.o('gem', 64, -1, { y: 4.2 }); b.o('geyser', 77, 1, { phase: 1.2 }); b.o('gem', 77, 1, { y: 3.4 }); b.o('gem', 77, 1, { y: 4.0 }); b.o('gem', 77, 1, { y: 4.6 }); b.sign(75, -1.7, 'Swamp geysers blast steam! Step on one when it erupts to fly high and grab the gems up top.');
         b.path(10); b.o('start', 1); b.o('sign', 3, -1.7, { t: 0 }); b.crate(6, -1); b.crate(6, 1); b.gems(7, 0, 2);
         b.water(6); b.o('lift', 10, 0, { dz: 4.7 });
         b.path(10); b.o('check', 17, 1.7); b.crate(19, 0, 'q'); b.o('frog', 21, 0); b.o('cobra', 24, -1.4); b.gems(18, 1, 3);
         b.water(2); b.path(1, { w: 1.6, walls: false, side: 'water', dh: 0.3 }); b.water(2); b.path(1, { w: 1.6, walls: false, side: 'water', dh: 0.3 });
         b.water(2); b.path(1, { w: 1.6, walls: false, side: 'water', dh: 0.3 }); b.water(2);
         b.o('idol', 31, 0); b.arc(26, 0, 3); b.arc(32, 0, 3);
-        b.path(10); b.o('check', 38, 1.7); b.crate(40, -1, 'tnt'); b.crate(40, 1); b.o('frog', 42, 0); b.o('cobra', 45, 1.4);
+        b.path(10); b.o('check', 38, 1.7); b.crate(40, -1, 'tnt'); b.crate(40, 1); b.o('frog', 42, 0); b.o('cobra', 45, 1.4); b.ledge(43, -1.3); b.seal(20, -1.5);
         b.water(8); b.o('lift', 47, 0, { dz: 6.7 }); b.o('bat', 50, 0, { y: 1.8 });
         b.path(4); b.crate(57, 0, 'mask');
         b.up(2); b.path(4); b.o('map', 61, 0); b.gems(59, -1, 2);
@@ -222,14 +314,16 @@ REGIONS.push({
     },
     // ---------------- 1-4 Glyph Gate ----------------
     j4: {
-      name: 'Glyph Gate', theme: 'temple',
+      bonusStage: 'B', name: 'Glyph Gate', theme: 'temple',
       signs: [
         'Glyph Gate: each glyph stone opens the gate closest to it. Spin it, then RUN!',
         'Stone guardians take three hits. Dart traps fire on a rhythm, so time your run.'
       ],
       build(b) {
+        b.o('blade', 40, 0); b.o('blade', 86, 0, { phase: 1.6 }); b.o('blade', 92, 0, { phase: 0.4 }); b.sign(37, 1.7, 'Swinging blades! Watch the rhythm and run through when the blade swings away.');
+        b.o('bonus', 28, -1.4);
         b.path(10); b.o('start', 1); b.o('sign', 3, -1.7, { t: 0 }); b.crate(6, 0, 'q'); b.crate(7, -1); b.crate(7, 1);
-        b.path(8); b.o('glyph', 11, -1.5); b.o('gate', 16); b.gems(12, 0, 3);
+        b.path(8); b.o('glyph', 11, -1.5); b.o('gate', 16); b.gems(12, 0, 3); b.ledge(13, 1.3);
         b.path(10); b.o('sign', 18, 1.7, { t: 1 }); b.crate(20, 0); b.o('dart', 22, 0, { side: -1 }); b.o('dart', 25, 0, { side: 1 }); b.gems(21, 0, 6);
         b.path(10); b.o('check', 29, 1.7); b.o('spikes', 32); b.o('spikes', 35, 0, { phase: 1.2 }); b.gems(30, 0, 7);
         b.up(1); b.path(8); b.o('guardian', 42, 0); b.crate(44, 0, 'q');
@@ -246,9 +340,10 @@ REGIONS.push({
       name: 'Lightless Tomb', theme: 'tomb',
       signs: ['It is pitch dark in here! Press L to send out an ECHO with your big ears and light up the tomb for a moment.'],
       build(b) {
+        b.o('cgem', 63, -1.4, { color: 'red' });
         b.path(10); b.o('start', 1); b.o('sign', 3, -1.7, { t: 0 }); b.o('torch', 5, -1.9); b.crate(7, 0); b.crate(8, 1, 'q');
         b.pit(2); b.arc(9, 0, 4);
-        b.path(10); b.o('torch', 15, 1.9); b.o('bat', 16, 0, { y: 1.8 }); b.o('spikes', 19); b.gems(13, 0, 3);
+        b.path(10); b.o('torch', 15, 1.9); b.o('bat', 16, 0, { y: 1.8 }); b.o('spikes', 19); b.gems(13, 0, 3); b.ledge(13, -1.3); b.seal(24, 1.5);
         b.path(8); b.o('check', 23, 1.7); b.o('torch', 25, -1.9); b.o('guardian', 27, 0);
         b.pit(3); b.arc(29, 0, 5);
         b.path(10); b.crate(36, 1.2, 'iron'); b.o('idol', 36, 1.2, { y: 1.3 }); b.o('torch', 38, 1.9); b.crate(39, -1, 'tnt'); b.o('bat', 40, 0, { y: 1.8 });
@@ -261,12 +356,29 @@ REGIONS.push({
     },
     // ---------------- 1-6 Boss: Colossus Sanctum ----------------
     j6: {
-      name: 'Colossus Sanctum', theme: 'temple', boss: true,
+      name: 'Colossus Sanctum', theme: 'temple', boss: true, power: 'djump',
       signs: [],
       build(b) {
         b.w = 10;
         b.path(4); b.o('start', 1);
         b.path(20); b.o('boss', 16, 0); b.o('exit', 22, 0);
+      }
+    },
+    // ---------------- 1-7 Warthog Run (riding level) ----------------
+    j7: {
+      name: 'Warthog Run', ride: 'hog',
+      signs: ['Hop on Rumble the warthog! LEFT and RIGHT change lanes, SPACE jumps, UP charges, DOWN slows. Rumble smashes crates and bowls over enemies, but rocks and logs throw you off!'],
+      build(b) {
+        b.w = 4.6;
+        b.path(10); b.o('start', 1); b.o('sign', 2, -2.1, { t: 0 }); b.gems(5, 0, 4);
+        b.path(14); b.crate(12, -1.4); b.crate(12, 1.4); b.crate(15, 0, 'rock'); b.gems(14, -1.4, 3); b.o('log', 19); b.o('scarab', 22, 1.4); b.crate(23, -1.4, 'q');
+        b.path(12, { curve: 0.6 }); b.crate(28, 0, 'rock'); b.crate(28, -1.4, 'rock'); b.gems(25, 1.4, 4); b.crate(33, 1.4); b.o('idol', 30, 1.4, { y: 0 });
+        b.pit(3); b.arc(35, 0, 5);
+        b.path(12); b.o('check', 40, 2.1); b.crate(42, -1.4); b.crate(42, 1.4, 'tnt'); b.crate(43, 0, 'mask'); b.o('log', 46); b.o('frog', 48, -1.4); b.gems(47, 0, 3);
+        b.path(10, { curve: -0.5 }); b.crate(54, 0, 'rock'); b.crate(54, -1.4, 'rock'); b.gems(52, 1.4, 3); b.crate(57, 1.4, 'q'); b.crate(57, -1.4, 'q'); b.o('log', 59); b.o('idol', 59, -1.4, { y: 1.4 });
+        b.down(1); b.path(12); b.o('check', 66, 2.1); b.crate(68, 0, 'nitro'); b.crate(68, 1.4, 'nitro'); b.crate(68, -1.4); b.gems(69, -1.4, 3); b.o('scarab', 71, 0);
+        b.pit(3); b.arc(72, 0, 5);
+        b.path(16); b.crate(81, 0, 'rock'); b.crate(81, -1.4, 'rock'); b.o('idol', 84, 1.4); b.crate(87, 1.4); b.crate(87, 0); b.crate(87, -1.4); b.gems(78, 0, 2); b.o('exit', 90);
       }
     },
     // ---------------- Secret: The Lost Shrine ----------------
@@ -302,26 +414,30 @@ REGIONS.push({
     { id: 'd4', x: 182, y: 322, level: 'd4', req: ['d3'] },
     { id: 'dB', x: 38, y: 262, level: 'dB', reqPieces: true, bonus: true },
     { id: 'd5', x: 120, y: 246, level: 'd5', req: ['d4'], oasis: true },
-    { id: 'd6', x: 150, y: 150, level: 'd6', req: ['d5'], boss: true }
+    { id: 'd6', x: 150, y: 150, level: 'd6', req: ['d5'], boss: true },
+    { id: 'd7', x: 40, y: 340, level: 'd7', req: ['d3'] },
+    { id: 'ddock2', x: 70, y: 84, req: ['d6'], airship: 'frost', name: 'Airship Dock' }
   ],
   zones: [[506, 640], [436, 506], [360, 436], [282, 360], [0, 282]],
-  edges: [['ddock', 'd1'], ['d1', 'd2'], ['d2', 'd3'], ['d3', 'd4'], ['d4', 'd5'], ['d4', 'dB'], ['d5', 'd6']],
+  edges: [['ddock', 'd1'], ['d1', 'd2'], ['d2', 'd3'], ['d3', 'd4'], ['d4', 'd5'], ['d4', 'dB'], ['d5', 'd6'], ['d3', 'd7'], ['d6', 'ddock2']],
   levels: {
     // ---------------- 2-1 Dune Road ----------------
     d1: {
-      name: 'Dune Road',
+      bonusStage: 'C', name: 'Dune Road',
       signs: [
         'Welcome to the desert! QUICKSAND pulls you down. Keep hopping to cross it, or rest on iron crates.',
         'Scorpions lunge when you get close. Spin them first! Watch the sky for vultures.'
       ],
       build(b) {
+        b.gemStairs(1, 1.5, 'red'); b.o('shieldbug', 35, 1); b.o('boulder', 60, -0.8); b.o('boulder', 65, 0.8, { phase: 1.4 }); b.sign(59, -1.7, 'Falling rocks! Watch for the dark shadow on the ground and get out of the way.');
+        b.o('bonus', 57, -1.4);
         b.path(10); b.o('start', 1); b.o('sign', 3, -1.7, { t: 0 }); b.gems(4, 0, 3); b.crate(7, -1); b.crate(7, 1);
         b.quick(6); b.arc(10, 0, 6);
         b.path(8); b.o('sign', 17, 1.7, { t: 1 }); b.o('scorpion', 19, 0); b.crate(22, 0, 'q');
         b.up(1); b.path(6); b.o('idol', 27, 1.3); b.o('vulture', 28, 0); b.gems(25, -1, 3);
         b.down(1); b.path(10, { curve: 0.5 }); b.o('check', 31, 1.7); b.o('scorpion', 34, -1); b.crate(37, 0, 'tnt'); b.crate(38, -1.2); b.crate(38, 1.2);
         b.quick(8); b.crate(42, 0, 'iron'); b.crate(45, 0, 'iron'); b.o('idol', 45, 0, { y: 1.3 }); b.gems(41, 1.3, 6);
-        b.path(6); b.o('vulture', 51, 0); b.o('mound', 52, 0, { item: 'map' });
+        b.path(6); b.o('vulture', 51, 0); b.o('mound', 52, 0, { item: 'map' }); b.seal(49, 1.4, 'spirit');
         b.pit(3); b.arc(53, 0, 5);
         b.path(12); b.o('check', 58, 1.7); b.o('scorpion', 61, 1); b.crate(63, 0, 'mask'); b.crate(66, -1); b.crate(66, 1);
         b.up(2); b.path(6); b.o('idol', 72, 0); b.gems(70, -1, 3);
@@ -339,7 +455,7 @@ REGIONS.push({
         b.path(10); b.crate(26, -1.2); b.crate(26, 1.2); b.crate(29, 0, 'q'); b.o('idol', 31, -1.5);
         b.path(10); b.o('check', 34, 1.7); b.crate(37, -1.3, 'iron'); b.crate(37, 0, 'iron'); b.crate(40, 1.3, 'iron'); b.crate(40, 0, 'iron'); b.crate(42, 0, 'mask'); b.gems(37, 1.3, 3);
         b.pit(2); b.arc(43, 0, 4);
-        b.path(11); b.o('scorpion', 50, 0); b.o('map', 54, 1.5); b.gems(48, -1, 4);
+        b.path(11); b.o('scorpion', 50, 0); b.o('map', 54, 1.5); b.gems(48, -1, 4); b.seal(47, -1.4, 'spirit');
         b.up(1); b.path(8); b.o('idol', 61, 0, { y: 1.0 }); b.gems(58, 0, 2);
         b.down(1); b.path(10); b.o('check', 66, 1.7); b.crate(68, -1.3, 'iron'); b.crate(68, 1.3, 'iron'); b.crate(71, 0, 'iron'); b.crate(71, 1.3, 'iron'); b.gems(69, 0, 3);
         b.pit(2); b.arc(74, 0, 4);
@@ -374,11 +490,12 @@ REGIONS.push({
         'A ! crate also turns ghost outlines into solid stone blocks. Climb them!'
       ],
       build(b) {
+        b.o('blade', 19, 0); b.crate(69, 1.4, 'iron'); b.o('cgem', 69, 1.4, { color: 'blue', y: 1.3 });
         b.path(10); b.o('start', 1); b.o('sign', 3, -1.7, { t: 0 }); b.crate(6, 0, 'q'); b.o('torch', 5, 1.9);
         b.path(10); b.crate(13, -1, 'nitro'); b.crate(15, 1, 'nitro'); b.crate(17, 0, 'nitro'); b.gems(12, 1.3, 2); b.gems(16, -1.3, 2);
         b.path(8); b.o('check', 21, 1.7); b.o('sign', 22, 1.7, { t: 1 }); b.crate(24, 1.5, 'switch');
         b.crate(26, -1.4, 'ghost'); b.crate(27, -1.4, 'ghost'); b.crate(27, -1.4, 'ghost', 1); b.o('idol', 27, -1.4, { y: 2.6 }); b.o('torch', 26, 1.9);
-        b.path(10); b.o('mummy', 32, 0); b.o('dart', 34, 0, { side: -1 }); b.o('spikes', 36); b.gems(30, 0, 3);
+        b.path(10); b.o('mummy', 32, 0); b.o('dart', 34, 0, { side: -1 }); b.o('spikes', 36); b.gems(30, 0, 3); b.seal(29, -1.4, 'spirit');
         b.up(1); b.path(8); b.crate(41, -1.4, 'nitro'); b.crate(41, 0, 'nitro'); b.o('glyph', 43, 1.5); b.o('gate', 45); b.gems(40, 1.4, 3);
         b.down(1); b.path(10); b.o('check', 47, 1.7); b.crate(49, -1.5, 'switch'); b.o('mummy', 50, 1); b.crate(52, 0, 'mask');
         b.crate(53, 1.4, 'ghost'); b.crate(54, 1.4, 'ghost'); b.crate(54, 1.4, 'ghost', 1); b.crate(55, 1.4, 'ghost'); b.crate(55, 1.4, 'ghost', 1); b.crate(55, 1.4, 'ghost', 2); b.o('map', 55, 1.4, { y: 3.4 }); b.o('torch', 51, -1.9);
@@ -388,12 +505,14 @@ REGIONS.push({
     },
     // ---------------- 2-5 Mirage Oasis ----------------
     d5: {
-      name: 'Mirage Oasis', theme: 'oasis',
+      bonusStage: 'A', name: 'Mirage Oasis', theme: 'oasis',
       signs: ['Mirage Oasis! Flytraps snap when you get close, so SPIN them. Piranhas leap out of the water!'],
       build(b) {
+        b.o('geyser', 58, 0); b.sign(56, -1.7, 'Hot springs! Hop on a geyser when it erupts to get launched sky high.'); b.o('geyser', 78, 1, { phase: 1.5 }); b.o('gem', 78, 1, { y: 3.4 }); b.o('gem', 78, 1, { y: 4.0 }); b.o('heart', 78, 1, { y: 4.6 });
+        b.o('bonus', 37, -1.4);
         b.path(10); b.o('start', 1); b.o('sign', 3, -1.7, { t: 0 }); b.o('flytrap', 7, 1.2); b.gems(5, -1, 3);
         b.water(6); b.o('lift', 10, 0, { dz: 4.7 }); b.o('piranha', 12, 0, { side: -1 }); b.o('piranha', 14, 0, { side: 1 });
-        b.path(10); b.o('check', 17, 1.7); b.o('flytrap', 20, -1); b.o('flytrap', 22, 1); b.crate(24, 0, 'q');
+        b.path(10); b.o('check', 17, 1.7); b.o('flytrap', 20, -1); b.o('flytrap', 22, 1); b.crate(24, 0, 'q'); b.seal(18, -1.4, 'spirit');
         b.water(2); b.path(1, { w: 1.6, walls: false, side: 'water', dh: 0.3 }); b.water(2); b.path(1, { w: 1.6, walls: false, side: 'water', dh: 0.3 });
         b.water(2); b.path(1, { w: 1.6, walls: false, side: 'water', dh: 0.3 }); b.water(2);
         b.o('idol', 31, 0); b.o('piranha', 27, 0, { side: 1 }); b.o('piranha', 33, 0, { side: -1 });
@@ -406,12 +525,28 @@ REGIONS.push({
     },
     // ---------------- 2-6 Boss: Sphinx's Court ----------------
     d6: {
-      name: "Sphinx's Court", theme: 'desert', boss: true,
+      name: "Sphinx's Court", theme: 'desert', boss: true, power: 'slam',
       signs: [],
       build(b) {
         b.w = 10;
         b.path(4); b.o('start', 1);
         b.path(24); b.o('sphinx', 22, 0); b.o('exit', 25, 0);
+      }
+    },
+    // ---------------- 2-7 River Rapids (raft level) ----------------
+    d7: {
+      name: 'River Rapids', theme: 'nile', ride: 'raft',
+      signs: ['Raft time! LEFT and RIGHT steer, UP paddles faster, DOWN slows. SPACE hops over drifting logs. Rocks will tip you over!'],
+      build(b) {
+        b.w = 5;
+        b.water(10); b.o('start', 1); b.o('sign', 2, -2.3, { t: 0 }); b.gems(5, 0, 4);
+        b.water(12, { curve: 0.5 }); b.crate(13, -1.2, 'rock'); b.crate(16, 1.2, 'rock'); b.gems(13, 1, 3); b.gems(16, -1, 3); b.o('driftlog', 20, 0); b.crate(21, 1.6);
+        b.down(1); b.water(10); b.crate(24, 0, 'rock'); b.o('idol', 26, 1.9); b.o('driftlog', 28, 0); b.crate(29, -1.5, 'q'); b.o('check', 31, 2.2);
+        b.water(12, { curve: -0.6 }); b.crate(35, -1.6, 'rock'); b.crate(35, -0.4, 'rock'); b.gems(34, 1.2, 3); b.crate(40, 0.4, 'rock'); b.crate(40, 1.6, 'rock'); b.gems(39, -1.2, 3);
+        b.down(1); b.water(12); b.o('driftlog', 48, 0); b.o('driftlog', 52, 0); b.o('idol', 52, 0, { y: 1.0 }); b.crate(54, 0, 'mask'); b.gems(49, 0, 2); b.o('check', 55, 2.2);
+        b.water(12, { curve: 0.5 }); b.crate(60, -1.8, 'rock'); b.crate(60, -0.6, 'rock'); b.crate(64, 0.6, 'rock'); b.crate(64, 1.8, 'rock'); b.gems(59, 1.2, 3); b.gems(63, -1.2, 3); b.crate(66, -1.6, 'tnt');
+        b.down(1); b.water(14); b.o('driftlog', 72, 0); b.crate(76, 0, 'rock'); b.o('idol', 75, -1.9); b.o('driftlog', 79, 0); b.gems(73, 1.5, 4);
+        b.water(8); b.o('exit', 86);
       }
     },
     // ---------------- Secret: The Sun Temple ----------------
@@ -425,7 +560,153 @@ REGIONS.push({
         b.up(2); b.path(4); b.o('idol', 24, 0);
         b.down(2); b.pit(6); b.o('lift', 26, 0, { dz: 4.7 }); b.gems(27, 0, 4);
         b.path(10); b.o('check', 33, 1.7); b.crate(34, -1.6, 'switch'); b.crate(37, 1.4, 'ghost'); b.crate(38, 1.4, 'ghost'); b.crate(38, 1.4, 'ghost', 1); b.crate(39, 1.4, 'ghost'); b.crate(39, 1.4, 'ghost', 1); b.crate(39, 1.4, 'ghost', 2); b.o('idol', 39, 1.4, { y: 3.4 });
-        b.path(10); b.crate(45, 0, 'bounce'); b.o('idol', 45, 0, { y: 3.0 }); b.o('mummy', 48, 0); b.o('heart', 47, 1.4); b.o('exit', 50);
+        b.path(10); b.crate(45, 0, 'bounce'); b.o('idol', 45, 0, { y: 3.0 }); b.o('mummy', 48, 0); b.o('heart', 47, 1.4); b.o('exit', 50); b.seal(43, -1.4, 'spirit');
+      }
+    }
+  }
+});
+
+// ---------------------------------------------------------------------
+//  EXPEDITION 3: FROSTFANG PEAKS
+// ---------------------------------------------------------------------
+REGIONS.push({
+  id: 'frost', expedition: 3, name: 'Frostfang Peaks', relic: 'Frost Crown',
+  theme: THEMES.snow, start: 'fdock', mapStyle: 'snow',
+  nodes: [
+    { id: 'fdock', x: 128, y: 606, airship: 'desert', name: 'Airship Landing' },
+    { id: 'f1', x: 72, y: 538, level: 'f1' },
+    { id: 'f2', x: 180, y: 470, level: 'f2', req: ['f1'] },
+    { id: 'f3', x: 84, y: 398, level: 'f3', req: ['f2'] },
+    { id: 'f4', x: 180, y: 322, level: 'f4', req: ['f3'] },
+    { id: 'fB', x: 40, y: 262, level: 'fB', reqPieces: true, bonus: true },
+    { id: 'f5', x: 118, y: 246, level: 'f5', req: ['f4'] },
+    { id: 'f6', x: 150, y: 140, level: 'f6', req: ['f5'], boss: true }
+  ],
+  zones: [[506, 640], [436, 506], [360, 436], [282, 360], [0, 282]],
+  edges: [['fdock', 'f1'], ['f1', 'f2'], ['f2', 'f3'], ['f3', 'f4'], ['f4', 'f5'], ['f4', 'fB'], ['f5', 'f6']],
+  levels: {
+    // ---------------- 3-1 Frosty Pass ----------------
+    f1: {
+      bonusStage: 'B', name: 'Frosty Pass', theme: 'snow',
+      signs: [
+        'Welcome to Frostfang Peaks! Blue ICE is slippery. Tuck slides and is slow to stop, so plan your jumps!',
+        'Penguins slide at you on their bellies. Jump on them or spin them!',
+        'Snowmen throw snowballs. Spin to swat snowballs away, then hit the snowman twice.'
+      ],
+      build(b) {
+        b.gemStairs(1, 1.5, 'blue'); b.o('shieldbug', 24, -1); b.o('geyser', 92, 0); b.o('gem', 92, 0, { y: 3.4 }); b.o('gem', 92, 0, { y: 4.0 }); b.o('gem', 92, 0, { y: 4.6 });
+        b.path(10); b.o('start', 1); b.o('sign', 3, -1.7, { t: 0 }); b.gems(4, 0, 3); b.crate(7, -1); b.crate(7, 1);
+        b.ice(8); b.arc(10, 0, 6); b.crate(14, 1.2, 'q');
+        b.path(8); b.o('sign', 19, 1.7, { t: 1 }); b.o('penguin', 23, 0); b.gems(20, -1, 3);
+        b.up(1); b.path(6); b.o('idol', 28, 1.3); b.crate(27, -1.2);
+        b.ice(8); b.o('penguin', 34, -1); b.gems(32, 0, 5);
+        b.path(8); b.o('check', 41, 1.7); b.o('sign', 42, -1.7, { t: 2 }); b.o('snowman', 46, 1.2); b.crate(44, -1.2, 'mask');
+        b.pit(2); b.arc(47, 0, 4);
+        b.ice(10, { curve: 0.5 }); b.crate(54, 0, 'tnt'); b.crate(55, -0.2); b.crate(55, 1.3); b.o('penguin', 57, 1); b.ledge(51, -1.4);
+        b.path(8); b.o('bonus', 61, -1.5); b.o('map', 65, 1.3); b.o('snowman', 64, -1.2);
+        b.up(2); b.path(6); b.o('idol', 70, 0); b.gems(69, -1, 3);
+        b.down(2); b.path(10); b.o('check', 75, 1.7); b.crate(77, 0, 'q'); b.o('penguin', 79, 0); b.crate(81, 0, 'bounce'); b.o('idol', 81, 0, { y: 3.0 });
+        b.ice(6); b.gems(85, 0, 4);
+        b.path(8); b.o('exit', 95);
+      }
+    },
+    // ---------------- 3-2 Snowball! (chase toward the camera) ----------------
+    f2: {
+      name: 'Snowball!', theme: 'snow', chase: { speed: 4.4, kind: 'snowball' },
+      signs: ['AVALANCHE! A giant snowball is rolling after you! Hold DOWN to run toward the screen. Careful on the ice!'],
+      build(b) {
+        b.path(12); b.o('start', 2); b.o('sign', 4, 1.7, { t: 0 }); b.gems(6, 0, 5);
+        b.path(10); b.crate(14, -1.2, 'iron'); b.crate(14, 1.2, 'iron'); b.crate(18, 0, 'iron'); b.gems(15, 0, 2); b.gems(19, -1.4, 2);
+        b.pit(2); b.arc(21, 0, 4);
+        b.ice(6); b.gems(24, 0, 4);
+        b.path(8); b.crate(31, -1.2); b.crate(31, 1.2); b.o('idol', 34, -1.5); b.o('penguin', 36, 0);
+        b.path(8); b.o('check', 39, 1.7); b.crate(41, -1.3, 'iron'); b.crate(41, 0, 'iron'); b.crate(44, 1.3, 'iron'); b.crate(44, 0, 'iron'); b.crate(38, 1.3, 'mask');
+        b.pit(2); b.arc(45, 0, 4);
+        b.ice(8); b.o('map', 52, 1.5); b.gems(50, -1, 4);
+        b.up(1); b.path(8); b.o('idol', 60, 0, { y: 1.0 }); b.gems(57, 0, 2);
+        b.down(1); b.path(10); b.o('check', 65, 1.7); b.crate(67, -1.3, 'iron'); b.crate(67, 1.3, 'iron'); b.crate(70, 0, 'iron'); b.crate(70, 1.3, 'iron'); b.gems(68, 0, 3);
+        b.pit(2); b.arc(73, 0, 4);
+        b.ice(6); b.gems(76, 0, 3);
+        b.path(12); b.o('idol', 84, -1.5); b.crate(86, 0); b.crate(87, 1.3); b.o('exit', 90);
+      }
+    },
+    // ---------------- 3-3 Sled Run (sled level) ----------------
+    f3: {
+      name: 'Sled Run', theme: 'snow', ride: 'sled',
+      signs: ['Sled time! LEFT and RIGHT steer (the sled slides!), SPACE jumps, UP goes faster, DOWN brakes. Dodge rocks and jump the logs!'],
+      build(b) {
+        b.w = 5;
+        b.path(10); b.o('start', 1); b.o('sign', 2, -2.3, { t: 0 }); b.gems(5, 0, 4);
+        b.path(12, { curve: 0.5 }); b.crate(13, -1.2, 'rock'); b.crate(16, 1.2, 'rock'); b.gems(13, 1.2, 3); b.gems(16, -1.2, 3); b.o('log', 20); b.crate(21, 0);
+        b.down(1); b.ice(10); b.crate(25, 0, 'rock'); b.o('idol', 27, 1.8); b.crate(29, -1.5, 'q'); b.gems(24, -1.5, 3);
+        b.pit(3); b.arc(31, 0, 5);
+        b.path(12, { curve: -0.6 }); b.o('check', 36, 2.2); b.crate(39, -1.6, 'rock'); b.crate(39, -0.4, 'rock'); b.crate(43, 0.4, 'rock'); b.crate(43, 1.6, 'rock'); b.gems(38, 1.2, 3); b.gems(42, -1.2, 3); b.o('snowman', 45, -1.8);
+        b.path(10); b.o('log', 49); b.o('idol', 49, 0, { y: 1.4 }); b.crate(52, 0, 'mask'); b.o('map', 54, -1.5); b.crate(54, 1.2, 'rock');
+        b.pit(3); b.arc(56, 0, 5);
+        b.ice(12, { curve: 0.5 }); b.o('check', 61, 2.2); b.crate(63, -1.8, 'rock'); b.crate(63, -0.6, 'rock'); b.crate(67, 0.6, 'rock'); b.crate(67, 1.8, 'rock'); b.gems(62, 1.2, 3); b.gems(66, -1.2, 3); b.crate(70, -1.6, 'tnt');
+        b.down(1); b.path(14); b.o('log', 77); b.crate(81, 0, 'rock'); b.o('idol', 82, -1.9); b.o('log', 84); b.gems(78, 1.5, 3);
+        b.path(8); b.o('exit', 90);
+      }
+    },
+    // ---------------- 3-4 Goat Stampede ----------------
+    f4: {
+      bonusStage: 'C', name: 'Goat Stampede', theme: 'snow',
+      signs: ['STAMPEDE! Mountain goats charge across the trail. Watch for the dust, wait for a gap, then run. You can also jump over them!'],
+      build(b) {
+        b.o('boulder', 84, -0.9); b.o('boulder', 87, 0.9, { phase: 1.3 }); b.sign(83, -2.0, 'Avalanche rocks! Watch for their shadows and keep moving.');
+        b.w = 5;
+        b.path(10); b.o('start', 1); b.o('sign', 3, -2.0, { t: 0 }); b.gems(4, 0, 3);
+        b.path(10); b.o('herd', 14, 0, { side: -1, period: 3.4 }); b.gems(11, 0, 2); b.crate(17, 1.6); b.crate(17, -1.6, 'q');
+        b.ice(8); b.o('herd', 23, 0, { side: 1, period: 3.0 }); b.o('idol', 25, 1.8);
+        b.path(8); b.o('check', 29, 2.0); b.o('penguin', 32, 0); b.crate(34, 0, 'mask');
+        b.path(10); b.o('herd', 37, 0, { side: -1, period: 3.0 }); b.o('herd', 39, 0, { side: 1, period: 3.0, off: 1.5 }); b.gems(41, 0, 2); b.o('snowman', 43, -1.8);
+        b.pit(2); b.arc(45, 0, 4);
+        b.ice(10); b.o('herd', 51, 0, { side: 1, period: 2.8 }); b.o('map', 54, -1.8); b.seal(53, 1.8, 'spirit');
+        b.path(8); b.o('check', 59, 2.0); b.o('bonus', 60, -1.8); b.crate(62, 0, 'tnt'); b.crate(63, -1.4); b.crate(63, 1.4);
+        b.up(1); b.path(10); b.o('herd', 68, 0, { side: -1, period: 2.6 }); b.o('herd', 71, 0, { side: -1, period: 2.6, off: 1.3 }); b.o('idol', 70, 0, { y: 1.3 });
+        b.down(1); b.path(10); b.o('penguin', 77, 1); b.crate(79, 0, 'bounce'); b.o('idol', 79, 0, { y: 3.0 }); b.gems(81, -1, 3);
+        b.path(6); b.o('exit', 89);
+      }
+    },
+    // ---------------- 3-5 Crystal Caves (dark) ----------------
+    f5: {
+      name: 'Crystal Caves', theme: 'icecave',
+      signs: ['Dark ice caves! Use ECHO (L) to see. Icicles shake before they fall, so watch for their shadows!'],
+      build(b) {
+        b.o('blade', 41, 0); b.o('shieldbug', 20, 1); b.o('cgem', 53, 1.4, { color: 'green' });
+        b.path(10); b.o('start', 1); b.o('sign', 3, -1.7, { t: 0 }); b.o('torch', 5, -1.9); b.crate(7, 0); b.crate(8, 1, 'q');
+        b.ice(8); b.o('icicle', 12, 0); b.o('icicle', 15, -1); b.gems(11, 0, 5); b.o('torch', 14, 1.9);
+        b.path(8); b.o('check', 19, 1.7); b.o('bat', 21, 0, { y: 1.8 }); b.o('snowman', 24, 1.2); b.ledge(22, -1.3);
+        b.pit(3); b.arc(25, 0, 5);
+        b.ice(10); b.o('icicle', 31, 1); b.o('icicle', 33, -1); b.o('icicle', 35, 0); b.o('torch', 32, -1.9); b.o('idol', 34, 1.4); b.crate(37, 0, 'tnt');
+        b.path(10); b.o('check', 40, 1.7); b.o('penguin', 43, 0); b.crate(45, -1.2, 'iron'); b.o('idol', 45, -1.2, { y: 1.3 }); b.o('bat', 47, 0, { y: 1.8 }); b.o('torch', 46, 1.9);
+        b.up(2); b.path(6); b.o('map', 52, 0); b.o('torch', 51, 1.9);
+        b.down(2); b.ice(8); b.o('icicle', 57, 0); b.o('icicle', 59, 1.2); b.o('icicle', 60, -1.2); b.crate(58, 0, 'mask');
+        b.path(12); b.o('check', 63, 1.7); b.o('snowman', 66, -1.2); b.o('bat', 68, 0, { y: 1.8 }); b.crate(70, -1.2, 'bounce'); b.o('idol', 70, -1.2, { y: 3.0 }); b.o('torch', 71, 1.9); b.o('exit', 73);
+      }
+    },
+    // ---------------- 3-6 Boss: Yeti's Peak ----------------
+    f6: {
+      name: "Yeti's Peak", theme: 'summit', boss: true,
+      signs: [],
+      build(b) {
+        b.w = 10;
+        b.path(4); b.o('start', 1);
+        b.path(20); b.o('yeti', 16, 0); b.o('exit', 22, 0);
+      }
+    },
+    // ---------------- Secret: The Aurora Shrine ----------------
+    fB: {
+      name: 'Aurora Shrine', theme: 'aurora', bonus: true,
+      signs: ['The Aurora Shrine! The northern lights guard the last treasure of the peaks.'],
+      build(b) {
+        b.path(8); b.o('start', 1); b.o('sign', 3, -1.7, { t: 0 }); b.crate(5, 0, 'q'); b.crate(6, -1, 'q'); b.crate(6, 1, 'q');
+        b.ice(10); b.o('penguin', 12, -1); b.o('penguin', 15, 1); b.gems(10, 0, 7);
+        b.path(8); b.o('check', 19, 1.7); b.crate(21, 0, 'switch'); b.crate(23, -1.2, 'nitro'); b.crate(23, 1.2, 'nitro'); b.crate(24, 0, 'nitro'); b.o('idol', 25, 0);
+        b.pit(3); b.arc(25, 0, 5);
+        b.ice(10); b.o('herd', 32, 0, { side: 1, period: 2.6 }); b.o('herd', 35, 0, { side: -1, period: 2.6, off: 1.2 }); b.o('snowman', 37, 1.5);
+        b.up(2); b.path(6); b.o('idol', 42, 0); b.gems(40, -1, 3);
+        b.down(2); b.path(12); b.o('check', 46, 1.7); b.o('icicle', 49, 0); b.o('icicle', 50, 1); b.o('icicle', 51, -1); b.crate(53, 0, 'bounce'); b.o('idol', 53, 0, { y: 3.0 }); b.o('exit', 55);
       }
     }
   }
@@ -539,7 +820,7 @@ const keys = {}, pressed = {};
 const KEYMAP = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
   Space: 'jump', KeyJ: 'spin', KeyZ: 'spin', KeyK: 'pounce', KeyX: 'pounce', KeyL: 'echo', KeyC: 'echo',
-  Escape: 'pause', KeyP: 'pause', Enter: 'enter', NumpadEnter: 'enter', KeyM: 'mute', KeyN: 'newgame'
+  Escape: 'pause', KeyP: 'pause', Enter: 'enter', NumpadEnter: 'enter', KeyM: 'mute', KeyN: 'newgame', KeyT: 'museum'
 };
 function press(a) { if (!keys[a]) pressed[a] = true; keys[a] = true; AU.unlock(); }
 function release(a) { keys[a] = false; }
@@ -572,14 +853,19 @@ const infoCache = {};
 function levelInfo(reg, lid) {
   if (infoCache[lid]) return infoCache[lid];
   const def = reg.levels[lid]; const b = Builder(); def.build(b);
-  let idols = 0, maps = 0, crates = 0;
+  let idols = 0, maps = 0, crates = 0, spirit = 0, need = null, cgem = null, vault = null;
   for (const o of b.objs) {
     if (o.type === 'idol') idols++; else if (o.type === 'map') maps++;
     else if (o.type === 'mound') { if (o.item === 'idol') idols++; if (o.item === 'map') maps++; }
-    else if (o.type === 'crate' && o.kind !== 'iron' && o.kind !== 'ghost') crates++;
+    else if (o.type === 'spirit') { spirit++; need = o.need || need; }
+    else if (o.type === 'crate' && o.item === 'spirit') { spirit++; need = 'slam'; }
+    else if (o.type === 'crate' && !['iron', 'ghost', 'spirit', 'seal', 'rock'].includes(o.kind) && !o.kind.startsWith('cr_')) crates++;
+    else if (o.type === 'cgem') cgem = o.color;
+    else if (o.type === 'vault') vault = o.color;
   }
-  return (infoCache[lid] = { idols, maps, crates });
+  return (infoCache[lid] = { idols, maps, crates, spirit, need, cgem, vault, letters: !def.boss });
 }
+const POWER_NAMES = { djump: 'DOUBLE JUMP', slam: 'SUPER POUNCE' };
 function pieceLevels(reg) { return reg.nodes.filter(n => n.level && levelInfo(reg, n.level).maps > 0); }
 function regionPieces(reg) { const ls = pieceLevels(reg); let got = 0; for (const n of ls) if (save.levels[n.level] && save.levels[n.level].map) got++; return { total: ls.length, got }; }
 function nodeUnlocked(reg, n) { if (n.reqPieces) { const p = regionPieces(reg); return p.total > 0 && p.got >= p.total; } return (n.req || []).every(levelDone); }
@@ -731,7 +1017,8 @@ function makeBackground(th) {
   if (th.bg === 'temple' || th.bg === 'shrine' || th.bg === 'tomb') {
     for (let i = 0; i < 4; i++) { const x = i * 128 + R() * 60, base = 200 + R() * 20, st = 5 + Math.floor(R() * 3), sw = 80 + R() * 40; wrap(o => { for (let s = 0; s < st; s++) { const w = sw * (1 - s / st * 0.8); g.fillRect(Math.round(x + o - w / 2), base - (s + 1) * 12, Math.round(w), 13); } g.fillRect(Math.round(x + o - 6), base - st * 12 - 12, 12, 12); }); }
   } else {
-    for (let i = 0; i < 7; i++) { const x = i * 75 + R() * 40, h = 50 + R() * 70, w = 70 + R() * 70; wrap(o => { g.beginPath(); g.moveTo(x + o - w, 240); g.lineTo(x + o - w * 0.2, 240 - h); g.lineTo(x + o + w * 0.15, 240 - h * 0.92); g.lineTo(x + o + w, 240); g.fill(); }); }
+    for (let i = 0; i < 7; i++) { const x = i * 75 + R() * 40, h = 50 + R() * 70, w = 70 + R() * 70; wrap(o => { g.fillStyle = th.far; g.beginPath(); g.moveTo(x + o - w, 240); g.lineTo(x + o - w * 0.2, 240 - h); g.lineTo(x + o + w * 0.15, 240 - h * 0.92); g.lineTo(x + o + w, 240); g.fill();
+      if (th.bg === 'snow') { const px = x + o - w * 0.2, py = 240 - h, k = 0.3; g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(px - w * 0.8 * k, py + h * k); g.lineTo(px, py); g.lineTo(px + w * 0.35 * k, py + h * 0.08 * k + 1); g.lineTo(px + w * 0.95 * k, py + h * k); g.lineTo(px + w * 0.2 * k, py + h * k * 0.7); g.fill(); g.fillStyle = th.far; } }); }
   }
   g.fillRect(0, 220, W, BH);
   layers.push({ cv: pixelize(far), k: 0.15 });
@@ -922,7 +1209,8 @@ function buildLevel(reg, lid) {
   const L = {
     id: lid, reg, def, th, segs: b.segs, n: b.segs.length, sky: makeSky(th), dark: !!th.dark,
     crates: [], items: [], ents: [], mounds: [], walls: [], glyphs: [], gates: [], darts: [], spikes: [], lifts: [], torches: [], signs: [], checks: [], deco: [], shots: [], waves: [],
-    exit: null, boss: null, start: 1.5, crateTotal: 0, crateBroken: 0, beams: [], reverse: !!def.chase, cart: !!def.cart, chase: def.chase ? { speed: def.chase.speed, z: 0, on: false, rum: 0 } : null
+    exit: null, boss: null, start: 1.5, crateTotal: 0, crateBroken: 0, beams: [], reverse: !!def.chase, cart: !!def.cart || !!def.ride, ride: def.ride || null, chase: def.chase ? { speed: def.chase.speed, kind: def.chase.kind || 'sand', z: 0, on: false, rum: 0 } : null,
+    logs: [], drifts: [], herds: [], icicles: [], totems: [], boulders: [], rollers: [], blades: [], geysers: [], cghosts: []
   };
   const baseAt = z => { let i = clamp(Math.floor(z), 0, L.n - 1); while (i > 0 && L.segs[i].type === 'pit') i--; return L.segs[i].type === 'pit' ? 0 : L.segs[i].base; };
   const floorH = z => { const s = L.segs[clamp(Math.floor(z), 0, L.n - 1)]; return s.type === 'pit' ? baseAt(z) : s.h; };
@@ -931,8 +1219,8 @@ function buildLevel(reg, lid) {
     const base = floorH(o.z);
     switch (o.type) {
       case 'start': L.start = o.z; break;
-      case 'gem': case 'idol': case 'map': case 'heart': { const it = { type: o.type, x: o.x, z: o.z, y: base + 0.45 + (o.y || 0) }; L.items.push(it); break; }
-      case 'crate': L.crates.push({ kind: o.kind, x: o.x, z: o.z, y: base + (o.level || 0) * 0.8, base, vy: 0, bounces: 0, fuse: 0, broken: false }); if (o.kind !== 'iron' && o.kind !== 'ghost') L.crateTotal++; break;
+      case 'gem': case 'idol': case 'map': case 'heart': case 'spirit': { const it = { type: o.type, x: o.x, z: o.z, y: base + 0.45 + (o.y || 0), need: o.need }; L.items.push(it); break; }
+      case 'crate': L.crates.push({ kind: o.kind, x: o.x, z: o.z, y: base + (o.level || 0) * 0.8, base, vy: 0, bounces: 0, fuse: 0, broken: false, item: o.item }); if (!['iron', 'ghost', 'spirit', 'seal', 'rock'].includes(o.kind) && !o.kind.startsWith('cr_')) L.crateTotal++; break;
       case 'mound': L.mounds.push({ x: o.x, z: o.z, y: base, item: o.item, dug: false }); break;
       case 'sandwall': L.walls.push({ z: Math.floor(o.z) + 0.5, base, broken: false }); break;
       case 'glyph': L.glyphs.push({ x: o.x, z: o.z, y: base, t: 0 }); break;
@@ -941,19 +1229,20 @@ function buildLevel(reg, lid) {
       case 'spikes': L.spikes.push({ z: o.z, base, phase: o.phase || 0 }); break;
       case 'lift': L.lifts.push({ x0: o.x, z0: o.z, dx: o.dx || 0, dz: o.dz || 0, x: o.x, z: o.z, y: base + 0.15, p: 0, dir: 1, mx: 0, mz: 0 }); break;
       case 'torch': L.torches.push({ x: o.x, z: o.z, y: base + 1.0 }); break;
-      case 'sign': L.signs.push({ x: o.x, z: o.z, y: base, text: (def.signs || [])[o.t || 0] || '' }); break;
+      case 'sign': L.signs.push({ x: o.x, z: o.z, y: base, text: o.text || (def.signs || [])[o.t || 0] || '' }); break;
       case 'check': L.checks.push({ x: o.x, z: o.z, y: base, on: false }); break;
       case 'exit': L.exit = { z: o.z, y: base }; break;
       case 'boss': L.boss = makeBoss(o.x, o.z, base); L.bossHome = { x: o.x, z: o.z }; break;
       case 'sphinx': L.boss = makeSphinx(o.x, o.z, base); L.bossHome = { x: o.x, z: o.z }; break;
-      default: { const e = makeEnemy(o.type, o.x, o.z, base, o.y); if (e) { if (o.side) e.side = o.side; L.ents.push(e); } }
+      default: { if (extBuildObj(L, o, base) || extBuildObj2(L, o, base, save.levels[lid])) break; const e = makeEnemy(o.type, o.x, o.z, base, o.y); if (e) { if (o.side) e.side = o.side; L.ents.push(e); } }
     }
   }
   for (const it of L.items) if (it.type === 'idol') it.idx = idolIdx++;
   for (const m of L.mounds) if (m.item === 'idol') m.idx = idolIdx++;
   for (const g of L.gates) { let best = null, bd = 1e9; for (const s of L.glyphs) { const d = Math.abs(s.z - g.z); if (d < bd) { bd = d; best = s; } } g.sw = best; }
   const rec = save.levels[lid];
-  for (const it of L.items) { if (it.type === 'idol' && rec && rec.idols[it.idx]) it.ghost = true; if (it.type === 'map' && rec && rec.map) it.ghost = true; }
+  for (const it of L.items) { if (it.type === 'idol' && rec && rec.idols[it.idx]) it.ghost = true; if (it.type === 'map' && rec && rec.map) it.ghost = true; if (it.type === 'spirit' && rec && rec.spirit) it.ghost = true; }
+  for (const c of L.crates) if (c.item === 'spirit' && rec && rec.spirit) c.ghostItem = true;
   for (const m of L.mounds) { if (m.item === 'idol' && rec && rec.idols[m.idx]) m.ghost = true; if (m.item === 'map' && rec && rec.map) m.ghost = true; }
   // scenery beside the path
   const R = seeded(lid.length * 977 + L.n);
@@ -965,6 +1254,10 @@ function buildLevel(reg, lid) {
   // time trial stopwatch (after the first clear) and relic target time
   L.relicTime = def.relicTime || Math.round(L.n / (L.cart ? 5.2 : L.reverse ? 3.8 : 3.2)) + 4;
   if (rec && rec.done && !def.boss) L.watch = { x: L.cart ? 1.4 : 1.5, z: L.start + 1.8, y: floorH(L.start + 1.8) };
+  filterCrystals(L); placeLetters(L, rec);
+  // floor decals (pebbles, tufts, cracks) for texture
+  const RD = seeded(L.n * 31 + lid.length);
+  for (const sg of L.segs) { sg.dec = []; if (sg.type === 'pit') continue; const n = 2 + Math.floor(RD() * 4); for (let k = 0; k < n; k++) sg.dec.push({ x: (RD() - 0.5) * (sg.w - 0.6), z: RD(), k: RD(), s: 0.08 + RD() * 0.1 }); }
   // cumulative curve for sky scroll
   let cc = 0; for (const s of L.segs) { s.cum = cc; cc += s.curve; }
   return L;
@@ -980,12 +1273,17 @@ function makeEnemy(type, x, z, base, yo) {
   if (type === 'scorpion') return Object.assign(e, { hp: 1, r: 0.38, h: 0.5, speed: 1.0, lungeT: 0 });
   if (type === 'vulture') return Object.assign(e, { hp: 1, r: 0.4, h: 0.45, y: base + 2.6, mode: 'perch', fly: true, hx: x, hz: z });
   if (type === 'flytrap') return Object.assign(e, { hp: 1, r: 0.4, h: 0.85, snapT: 0, noStomp: true });
+  if (type === 'shieldbug') return Object.assign(e, { hp: 1, r: 0.4, h: 0.55, speed: 0.9, shield: true });
+  if (type === 'penguin') return Object.assign(e, { hp: 1, r: 0.35, h: 0.6, mode: 'walk', cd: 0.5 });
+  if (type === 'snowman') return Object.assign(e, { hp: 2, r: 0.45, h: 1.25, cd: 1.5, spitT: 0 });
   if (type === 'piranha') return Object.assign(e, { hp: 1, r: 0.35, h: 0.4, side: 1, fly: true, hidden: true, t: Math.random() * 2.6 });
   return null;
 }
 function makeSphinx(x, z, base) { return { type: 'sphinx', x: 0, z, y: base, base, hp: 9, maxHp: 9, state: 'sleep', st: 0, hurtT: 0, stunHits: 0, n: 0, r: 2.5, h: 4 }; }
 function makeBoss(x, z, base) { return { x, z, y: base, base, vx: 0, vz: 0, vy: 0, hp: 8, maxHp: 8, state: 'sleep', st: 0, hurtT: 0, throws: 0, stunHits: 0, r: 1.0, h: 2.4, dir: -1 }; }
 
+const isHard = c => c.kind === 'iron' || c.kind === 'stone' || c.kind === 'spirit' || c.kind === 'seal' || c.kind === 'rock' || c.kind.startsWith('cr_');
+const hasPower = k => !!(save.powers && save.powers[k]);
 // ---------------------------------------------------------------- world queries
 function segAt(z) { const i = Math.floor(z); return i >= 0 && i < LV.n ? LV.segs[i] : null; }
 function supportAt(x, z, maxY, r) {
@@ -1022,7 +1320,7 @@ function startLevel(reg, lid) {
     x: 0, z: LV.start, y: s0 ? s0.h : 0, vx: 0, vz: 0, vy: 0, r: 0.25, onGround: true, ground: null,
     hp: 3, maxHp: 3, mask: 0, inv: 0, coyote: 0, jbuf: 0, ctrl: 0,
     dashT: 0, dashDX: 0, dashDZ: 1, dive: false, spinT: 0, atkCD: 0, hitSet: new Set(), echoT: 0, echoCD: 0,
-    run: 0, t: 0, faint: 0, gems: 0, gotIdols: [], gotMap: false, safe: null, checkpoint: null, lastGround: 0, superT: 0, lean: 0, mapFlash: 0
+    run: 0, t: 0, faint: 0, gems: 0, letters: {}, gotIdols: [], gotMap: false, safe: null, checkpoint: null, lastGround: 0, superT: 0, lean: 0, mapFlash: 0
   };
   P.safe = { x: P.x, z: P.z, y: P.y }; P.lastGround = P.y;
   cam = { x: 0, y: P.y + 1.45, z: P.z - 3.1, shake: 0 };
@@ -1036,7 +1334,7 @@ function shake(m) { cam.shake = Math.max(cam.shake, m); }
 
 // ---------------------------------------------------------------- player
 function hurtPlayer(srcX, srcZ) {
-  if (P.inv > 0 || P.faint > 0) return;
+  if (P.inv > 0 || P.faint > 0 || P.superInv > 0) return;
   if (P.mask > 0) { P.mask--; P.inv = 1.4; SFX.clink(); SFX.hurt(); shake(2); puff3(P.x, P.y + 0.6, P.z, 14, '#4ff0d0', 3, 0.5); popup3(P.x, P.y + 1.4, P.z, 'MASK SAVED YOU!', '#4ff0d0'); return; }
   P.hp--; P.inv = 1.3; SFX.hurt(); shake(3); P.dashT = 0; P.dive = false; P.spinT = 0;
   const dx = P.x - srcX, dz = P.z - srcZ, d = Math.hypot(dx, dz) || 1; P.vx = dx / d * 4; P.vz = dz / d * 4; P.vy = 6; P.onGround = false; P.ctrl = 0.3;
@@ -1056,11 +1354,17 @@ function respawnCheckpoint() {
   P.x = cp ? 0 : 0; P.z = cp ? cp.z : LV.start; const s = segAt(P.z); P.y = s ? s.h : 0;
   P.vx = P.vz = P.vy = 0; P.hp = P.maxHp; P.inv = 1.5; P.faint = 0; P.dive = false; P.dashT = 0; P.spinT = 0; P.onGround = true;
   P.safe = { x: P.x, z: P.z, y: P.y }; P.lastGround = P.y;
-  if (LV.boss && LV.boss.state !== 'dead') { LV.boss = LV.boss.type === 'sphinx' ? makeSphinx(0, LV.bossHome.z, LV.boss.base) : makeBoss(LV.bossHome.x, LV.bossHome.z, LV.boss.base); LV.waves = []; LV.shots = []; LV.beams = []; LV.ents = LV.ents.filter(e => !e.summoned); }
+  if (LV.boss && LV.boss.state !== 'dead') { LV.boss = LV.boss.type === 'sphinx' ? makeSphinx(0, LV.bossHome.z, LV.boss.base) : LV.boss.type === 'yeti' ? makeYeti(LV.bossHome.x, LV.bossHome.z, LV.boss.base) : makeBoss(LV.bossHome.x, LV.bossHome.z, LV.boss.base); LV.icicles = []; LV.waves = []; LV.shots = []; LV.beams = []; LV.ents = LV.ents.filter(e => !e.summoned); }
   P.lane = 0; P.sink = 0; if (LV.chase) LV.chase.z = P.z - 7;
 }
 function breakCrate(c, how) {
-  if (c.broken || c.kind === 'iron' || c.kind === 'stone' || c.kind === 'ghost') return;
+  if (c.kind === 'seal' && how === 'slam' && !c.broken) {
+    c.broken = true; SFX.thud(); SFX.idol(); shake(5); puff3(c.x, c.y + 0.4, c.z, 24, '#c8a060', 4, 0.8); puff3(c.x, c.y + 0.4, c.z, 16, '#ffd23a', 3, 0.8, 2);
+    if (c.item === 'spirit') LV.items.push({ type: 'spirit', x: c.x, z: c.z, y: c.y + 0.45, vy: 7, popping: true, ghost: c.ghostItem });
+    else { P.gems += 10; SFX.gem(); popup3(c.x, c.y + 1.2, c.z, 'TREASURE! +10', '#4ff0d0'); puff3(c.x, c.y + 0.6, c.z, 20, '#4ff0d0', 3, 0.7, 4); }
+    return;
+  }
+  if (c.broken || isHard(c) || c.kind === 'ghost') return;
   if (c.kind === 'nitro') { explode(c); return; }
   if (c.kind === 'tnt') { if (how === 'stomp') { if (!c.fuse) { c.fuse = 3; SFX.tick(); } return; } explode(c); return; }
   c.broken = true; LV.crateBroken++; SFX.hit();
@@ -1069,7 +1373,7 @@ function breakCrate(c, how) {
   if (c.kind === 'crate') g = 1 + (Math.random() < 0.4 ? 1 : 0);
   else if (c.kind === 'q') g = 5;
   else if (c.kind === 'bounce') g = Math.max(0, 5 - c.bounces);
-  else if (c.kind === 'mask') { if (P.mask < 2) { P.mask++; popup3(c.x, c.y + 1.2, c.z, 'SPIRIT MASK!', '#4ff0d0'); } else { g = 3; } SFX.idol(); }
+  else if (c.kind === 'mask') { if (P.mask < 2) { P.mask++; popup3(c.x, c.y + 1.2, c.z, 'SPIRIT MASK!', '#4ff0d0'); } else { P.superInv = 8; toast = { text: 'INVINCIBLE!', sub: 'Three masks! Smash everything!', t: 2 }; } SFX.idol(); }
   else if (c.kind === 'switch') {
     SFX.glyph(); shake(3); popup3(c.x, c.y + 1.2, c.z, 'SWITCH!', '#7fe07a');
     for (const o of LV.crates) { if (o.broken || Math.abs(o.z - c.z) > 16) continue; if (o.kind === 'nitro') { o.safe = true; o.fuse = 0.2 + Math.abs(o.z - c.z) * 0.05; } else if (o.kind === 'ghost') { o.kind = 'stone'; puff3(o.x, o.y + 0.4, o.z, 8, '#f0d090', 2, 0.5, 0); } }
@@ -1110,13 +1414,14 @@ function updatePlayer(dt) {
   if (pressed.pounce && p.atkCD <= 0 && p.dashT <= 0 && !p.dive) {
     p.hitSet = new Set(); SFX.pounce();
     if (p.onGround) { const l = Math.hypot(ix, iz); p.dashDX = l ? ix / l : 0; p.dashDZ = l ? iz / l : 1; p.dashT = 0.24; p.atkCD = 0.4; puff3(p.x, p.y + 0.1, p.z, 5, '#e8dcc0', 1.5, 0.3); }
-    else { p.dive = true; p.vy = -14; p.vx *= 0.3; p.vz = Math.max(p.vz * 0.3, 1.2); p.atkCD = 0.3; }
+    else { p.dive = true; p.slam = hasPower('slam'); p.vy = p.slam ? -19 : -14; p.vx *= 0.3; p.vz = Math.max(p.vz * 0.3, 1.2); p.atkCD = 0.3; if (p.slam) p.vy += 0; }
   }
   // horizontal
   const SPD = 5.2 * (1 - Math.min(0.6, (p.sink || 0) * 0.9));
   if (p.dashT > 0) { p.dashT -= dt; p.vx = p.dashDX * 10.5; p.vz = p.dashDZ * 10.5; if (p.onGround) p.vy = 0; if (p.dashT <= 0) { p.vx *= 0.5; p.vz *= 0.5; } }
   else if (!p.dive) {
-    const acc = p.onGround ? 34 : 18, l = Math.hypot(ix, iz) || 1;
+    const sg0 = segAt(p.z), onIce = p.onGround && sg0 && sg0.type === 'ice';
+    const acc = onIce ? 5.5 : p.onGround ? 34 : 18, l = Math.hypot(ix, iz) || 1;
     const tx = ix / l * SPD, tz = iz / l * SPD;
     const keepFast = !p.onGround && Math.hypot(p.vx, p.vz) > SPD + 0.5;
     if (!keepFast) { p.vx = approach(p.vx, tx, acc * dt); p.vz = approach(p.vz, tz, acc * dt); }
@@ -1127,14 +1432,15 @@ function updatePlayer(dt) {
   if (jumpP) p.jbuf = 0.12; else p.jbuf -= dt;
   p.coyote = p.onGround ? 0.1 : p.coyote - dt;
   if (p.jbuf > 0 && !p.dive) {
-    if (p.dashT > 0 && (p.onGround || p.coyote > 0)) { p.vy = 12.5; p.vx = p.dashDX * 7.5; p.vz = p.dashDZ * 7.5; p.dashT = 0; p.jbuf = 0; p.coyote = 0; p.onGround = false; p.superT = 0.7; SFX.sjump(); puff3(p.x, p.y, p.z, 12, '#ffe66a', 3, 0.5); }
+    if (p.dashT > 0 && (p.onGround || p.coyote > 0)) { p.vy = 12.2; p.vx = p.dashDX * 7.5; p.vz = p.dashDZ * 7.5; p.dashT = 0; p.jbuf = 0; p.coyote = 0; p.onGround = false; p.superT = 0.7; SFX.sjump(); puff3(p.x, p.y, p.z, 12, '#ffe66a', 3, 0.5); }
+    else if (p.coyote <= 0 && !p.onGround && p.canDJ && hasPower('djump') && p.dashT <= 0) { p.vy = 9.5; p.canDJ = false; p.jbuf = 0; SFX.sjump(); puff3(p.x, p.y + 0.1, p.z, 10, '#ffffff', 2.5, 0.35, 0); p.djT = 0.35; }
     else if (p.coyote > 0) { p.vy = p.sink > 0 ? 8 : 9; p.sink = 0; p.jbuf = 0; p.coyote = 0; p.onGround = false; SFX.jump(); puff3(p.x, p.y, p.z, 4, '#e8dcc0', 1.2, 0.3); }
   }
   if (p.superT > 0 && Math.random() < 0.5) particles.push({ x: p.x + rand(-0.2, 0.2), y: p.y, z: p.z, vx: 0, vy: 0, vz: 0, life: 0.3, max: 0.3, col: '#ffe66a', g: 0 });
   // gravity
   if (!(p.dashT > 0 && p.onGround)) {
     let g = G3; if (p.vy > 0 && !jumpH && !(p.superT > 0)) g *= 2.3; if (p.spinT > 0 && p.vy < 0) g *= 0.35;
-    p.vy = Math.max(p.vy - g * dt, p.dive ? -16 : -14);
+    p.vy = Math.max(p.vy - g * dt, p.dive ? (p.slam ? -20 : -16) : -14);
   }
   // move x
   const ox = p.x; p.x += p.vx * dt;
@@ -1163,12 +1469,13 @@ function updatePlayer(dt) {
       if (c.kind === 'bounce') { c.bounces++; p.vy = keys.jump ? 13 : 11; SFX.boom(); P.gems++; SFX.gem(); popup3(c.x, c.y + 1.2, c.z, '+1', '#4ff0d0'); if (c.bounces >= 5) breakCrate(c, 'hit'); }
       else if (c.kind === 'tnt') { breakCrate(c, 'stomp'); p.vy = 7; }
       else if (c.kind === 'nitro') { breakCrate(c, 'hit'); p.vy = 7; }
-      else if (c.kind !== 'iron' && c.kind !== 'stone') { breakCrate(c, 'stomp'); p.vy = keys.jump ? 10 : 7.5; SFX.stomp(); }
+      else if (!isHard(c)) { breakCrate(c, 'stomp'); p.vy = keys.jump ? 10 : 7.5; SFX.stomp(); }
       else { p.vy = 0; p.onGround = true; }
-      if (p.dive) { p.dive = false; if (c.kind !== 'iron' && c.kind !== 'stone' && c.kind !== 'bounce') breakCrate(c, 'hit'); }
+      if (p.dive) { if (c.kind === 'seal') { if (p.slam) breakCrate(c, 'slam'); else { SFX.clink(); popup3(c.x, c.y + 1.3, c.z, 'NEEDS SUPER POUNCE', '#ffd23a'); } } else if (!isHard(c) && c.kind !== 'bounce') breakCrate(c, 'hit'); if (p.slam) slamWave(); p.dive = false; p.slam = false; }
     } else { p.vy = 0; p.onGround = true; }
     if (p.dive && p.onGround) {
       p.dive = false; shake(2.5); SFX.land(); puff3(p.x, p.y, p.z, 10, '#e8dcc0', 2.5, 0.4);
+      if (p.slam) { slamWave(); p.slam = false; }
       for (const m of LV.mounds) if (!m.dug && Math.hypot(m.x - p.x, m.z - p.z) < 0.9) digMound(m);
       for (const c of LV.crates) if (!c.broken && Math.hypot(c.x - p.x, c.z - p.z) < 1.0 && Math.abs(c.y - p.y) < 0.9) breakCrate(c, 'hit');
       for (const g of LV.glyphs) if (Math.hypot(g.x - p.x, g.z - p.z) < 1.1) activateGlyph(g);
@@ -1181,6 +1488,7 @@ function updatePlayer(dt) {
       if (sup.kind === 'floor' && !quick && !nearHazard()) p.safe = { x: p.x, z: p.z, y: p.y };
     }
   }
+  if (p.onGround) p.canDJ = true; if (p.djT > 0) p.djT -= dt; if (p.superInv > 0) { p.superInv -= dt; if (Math.random() < 0.5) puff3(p.x + rand(-0.4, 0.4), p.y + rand(0, 1), p.z, 1, Math.random() < 0.5 ? '#ffd23a' : '#4ff0d0', 1, 0.4, 0); }
   if (!p.onGround && p.sink > 0) p.sink = Math.max(0, p.sink - dt * 3);
   if (p.onGround && !wasG && vyB < -7) { SFX.land(); puff3(p.x, p.y, p.z, 4, '#e8dcc0', 1.2, 0.3); }
   if (p.onGround && Math.hypot(p.vx, p.vz) > 0.8) p.run += dt * Math.hypot(p.vx, p.vz) * 1.6;
@@ -1194,25 +1502,35 @@ function nearHazard() {
   return false;
 }
 const spikesUp = s => ((gameT + s.phase) % 2.4) < 1.2;
+function slamWave() {
+  const p = P; SFX.thud(); SFX.hit(); shake(6);
+  for (let a = 0; a < 6.28; a += 0.35) particles.push({ x: p.x + Math.cos(a) * 0.3, y: p.y + 0.1, z: p.z + Math.sin(a) * 0.3, vx: Math.cos(a) * 5, vy: 1.5, vz: Math.sin(a) * 5, life: 0.4, max: 0.4, col: '#ffd23a', g: 4 });
+  for (const c of LV.crates) { if (c.broken) continue; const d = Math.hypot(c.x - p.x, c.z - p.z); if (d < 1.4 && c.kind === 'seal') breakCrate(c, 'slam'); else if (d < 1.7 && Math.abs(c.y - p.y) < 1.2) breakCrate(c, 'hit'); }
+  for (const e of LV.ents) if (!e.dead && !e.hidden && Math.hypot(e.x - p.x, e.z - p.z) < 2.0) killEnemy(e);
+  for (const g of LV.glyphs) if (Math.hypot(g.x - p.x, g.z - p.z) < 1.8) activateGlyph(g);
+  for (const m of LV.mounds) if (!m.dug && Math.hypot(m.x - p.x, m.z - p.z) < 1.4) digMound(m);
+}
 function updateCart(dt) {
-  const p = P;
+  if (LV.ride && LV.ride !== 'hog') { updateFreeRide(dt); return; }
+  const p = P, hog = LV.ride === 'hog';
   ['inv', 'echoCD', 'echoT'].forEach(k => { if (p[k] > 0) p[k] -= dt; });
   if (p.lane == null) p.lane = 0;
   if (pressed.left) { p.lane = Math.max(-1, p.lane - 1); SFX.select(); }
   if (pressed.right) { p.lane = Math.min(1, p.lane + 1); SFX.select(); }
   const go = stateT > 1.0;
-  const tv = !go ? 0 : keys.up ? 8.5 : keys.down ? 4.2 : 6.6;
+  const tv = !go ? 0 : keys.up ? (hog ? 9.2 : 8.5) : keys.down ? (hog ? 4.8 : 4.2) : (hog ? 7.2 : 6.6);
   p.vz = approach(p.vz, tv, 9 * dt);
   p.x = approach(p.x, p.lane * 1.4, 7 * dt);
-  if (pressed.jump && p.onGround) { p.vy = 9.6; p.onGround = false; SFX.jump(); puff3(p.x, p.y, p.z, 5, '#c8a068', 1.5, 0.3); }
+  if (pressed.jump && p.onGround) { p.vy = hog ? 10 : 9.6; p.onGround = false; SFX.jump(); puff3(p.x, p.y, p.z, 5, '#c8a068', 1.5, 0.3); }
   p.vy = Math.max(p.vy - G3 * dt, -14);
   const nz = p.z + p.vz * dt;
   for (const c of LV.crates) {
     if (c.broken || c.kind === 'ghost' || Math.abs(c.x - p.x) > 0.75 || Math.abs(c.z - nz) > 0.8 || p.y > c.y + 0.75) continue;
-    if (c.kind === 'iron' || c.kind === 'stone' || c.kind === 'nitro') { if (c.kind === 'nitro') explode(c); cartCrash(); return; }
+    if (isHard(c) || c.kind === 'nitro') { if (c.kind === 'nitro') explode(c); cartCrash(); return; }
     breakCrate(c, 'hit');
   }
   p.z = clamp(nz, 0.3, LV.n - 0.3);
+  if (rideObstacles()) return;
   const sup = supportAt(p.x, p.z, p.y + 0.35, 0.3);
   p.y += p.vy * dt; const was = p.onGround; p.onGround = false;
   if (sup.h > -1e8 && p.y <= sup.h && p.vy <= 0) { p.y = sup.h; p.vy = 0; p.onGround = true; p.lastGround = p.y; if (!was) { SFX.land(); puff3(p.x, p.y, p.z, 6, '#ffd23a', 2, 0.3); } if (!nearHazard()) p.safe = { x: p.x, z: p.z, y: p.y }; }
@@ -1250,8 +1568,15 @@ function updateLevel(dt) {
   }
   updatePlayer(dt);
   if (state !== 'level') return;
+  updateExt(dt); updateExt2(dt);
+  if (state !== 'level') return;
   const p = P;
   if (P.trial && p.faint <= 0) P.trial.t += dt;
+  LV.hint = extHint();
+  for (const it of LV.items) if (!it.taken && it.type === 'spirit' && it.need && !hasPower(it.need) && Math.abs(it.z - p.z) < 3.5) LV.hint = 'A Spirit Gem sits on that tall pillar! Beat the Totem Colossus to learn DOUBLE JUMP, then come back.';
+  for (const c of LV.crates) if (!c.broken && c.kind === 'seal' && !hasPower('slam') && Math.abs(c.z - p.z) < 2.5) LV.hint = c.item === 'spirit' ? 'A Spirit Gem is sealed inside this stone! Beat the Sphinx to learn SUPER POUNCE, then come back.' : 'Treasure is sealed in this stone. A SUPER POUNCE could crack it...';
+  if (P.gems >= (P.nextBonus || 100)) { P.nextBonus = (P.nextBonus || 100) + 100; if (P.hp < P.maxHp) P.hp++; else if (P.mask < 2) P.mask++; SFX.win(); popup3(p.x, p.y + 1.6, p.z, P.gems - P.gems % 100 + ' GEMS! BONUS!', '#4ff0d0'); }
+  ambient(dt);
   if (LV.watch && !P.trial && Math.hypot(p.x - LV.watch.x, p.z - LV.watch.z) < 0.8) { P.trial = { t: 0 }; SFX.check(); popup3(LV.watch.x, LV.watch.y + 1.2, LV.watch.z, 'TIME TRIAL! GO!', '#ffd23a'); toast = { text: 'TIME TRIAL', sub: 'Beat ' + fmtTime(LV.relicTime) + ' for a Sun Relic', t: 2.2 }; }
   if (LV.chase) {
     const C = LV.chase;
@@ -1260,7 +1585,7 @@ function updateLevel(dt) {
       const gap = p.z - C.z; C.z += C.speed * (gap > 9 ? 1.3 : 1) * dt;
       C.rum -= dt; if (C.rum <= 0) { C.rum = 0.45; AU.noise(0.4, 0.06, 120); }
       shake(clamp(2.5 - gap * 0.25, 0.3, 2));
-      if (Math.random() < 0.6) particles.push({ x: rand(-3, 3), y: (segAt(C.z) ? segAt(C.z).h : 0) + rand(0.5, 3), z: C.z + 0.2, vx: rand(-1, 1), vy: rand(0, 2), vz: rand(2, 4), life: 0.6, max: 0.6, col: Math.random() < 0.5 ? '#f0cc80' : '#c89850', g: 8 });
+      if (Math.random() < 0.6) particles.push({ x: rand(-3, 3), y: (segAt(C.z) ? segAt(C.z).h : 0) + rand(0.5, 3), z: C.z + 0.2, vx: rand(-1, 1), vy: rand(0, 2), vz: rand(2, 4), life: 0.6, max: 0.6, col: C.kind === 'snowball' ? (Math.random() < 0.5 ? '#ffffff' : '#c8d8f0') : Math.random() < 0.5 ? '#f0cc80' : '#c89850', g: 8 });
       if (gap < 0.5) caughtByChase();
     }
   }
@@ -1271,7 +1596,7 @@ function updateLevel(dt) {
   if (spinning || dashing) {
     for (const c of LV.crates) if (!c.broken && c.kind !== 'ghost' && !p.hitSet.has(c) && Math.hypot(c.x - p.x, c.z - p.z) < (spinning ? 1.05 : 0.8) && c.y < p.y + 0.9 && c.y + 0.8 > p.y) { p.hitSet.add(c); breakCrate(c, 'hit'); }
     for (const g of LV.glyphs) if (Math.hypot(g.x - p.x, g.z - p.z) < 1.15) activateGlyph(g);
-    for (const s of LV.shots) if (s.type === 'venom' && Math.hypot(s.x - p.x, s.z - p.z) < 1.1 && Math.abs(s.y - p.y - 0.4) < 1) { s.life = 0; SFX.clink(); puff3(s.x, s.y, s.z, 5, '#9cff3a', 2, 0.3); }
+    for (const s of LV.shots) if ((s.type === 'venom' || s.type === 'snow') && Math.hypot(s.x - p.x, s.z - p.z) < 1.1 && Math.abs(s.y - p.y - 0.4) < 1) { s.life = 0; SFX.clink(); puff3(s.x, s.y, s.z, 5, '#9cff3a', 2, 0.3); }
     for (const m of LV.mounds) if (dashing && !m.dug && Math.hypot(m.x - p.x, m.z - p.z) < 0.7) digMound(m);
   }
   // enemies
@@ -1284,18 +1609,20 @@ function updateLevel(dt) {
     const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz);
     const yOver = p.y < e.y + e.h && p.y + 0.9 > e.y;
     if (p.faint > 0) continue;
+    if (e.shield && !(p.superInv > 0) && LV.ride !== 'hog') { shieldContact(e, d, yOver, attacking); continue; }
     if (attacking && !p.hitSet.has(e) && d < (spinning ? 1.1 : 0.85) && (yOver || p.dive)) {
       p.hitSet.add(e); damageEnemy(e, 1);
       if (p.dive) { p.dive = false; p.vy = 9; SFX.stomp(); } else if (dashing && !e.dead) { p.dashT = 0; p.vx = -p.dashDX * 3; p.vz = -p.dashDZ * 3; }
       continue;
     }
+    if ((p.superInv > 0 || LV.ride === 'hog') && d < e.r + p.r + (LV.ride === 'hog' ? 0.5 : 0.2) && yOver) { killEnemy(e); SFX.stomp(); continue; }
     if (d < e.r + p.r && yOver) {
       if (p.vy < -1 && p.y > e.y + e.h * 0.5 && !e.noStomp) { damageEnemy(e, 1); p.vy = keys.jump ? 10 : 7.5; SFX.stomp(); }
       else if (!attacking) hurtPlayer(e.x, e.z);
     }
   }
   LV.ents = LV.ents.filter(e => !e.dead);
-  if (LV.boss) { if (LV.boss.type === 'sphinx') updateSphinx(LV.boss, dt); else updateBoss(LV.boss, dt); }
+  if (LV.boss) { if (LV.boss.type === 'sphinx') updateSphinx(LV.boss, dt); else if (LV.boss.type === 'yeti') updateYeti(LV.boss, dt); else updateBoss(LV.boss, dt); }
   for (const w of LV.waves) {
     w.r += 5 * dt; w.life -= dt;
     const d = Math.hypot(p.x - w.x, p.z - w.z);
@@ -1313,7 +1640,7 @@ function updateLevel(dt) {
       s.vy -= (s.type === 'rock' ? 20 : 16) * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
       const sp = supportAt(s.x, s.z, s.y + 0.1);
       if (s.y <= sp.h || s.y < -10) {
-        s.life = 0; puff3(s.x, s.y, s.z, s.type === 'rock' ? 12 : 5, s.type === 'rock' ? '#a8ad94' : '#9cff3a', 3, 0.5);
+        s.life = 0; puff3(s.x, s.y, s.z, s.type === 'rock' ? 12 : 5, s.snow || s.type === 'snow' ? '#ffffff' : s.type === 'rock' ? '#a8ad94' : '#9cff3a', 3, 0.5);
         if (s.type === 'rock') { SFX.thud(); shake(2.5); if (Math.hypot(p.x - s.x, p.z - s.z) < 0.9 && p.y < s.y + 0.6) hurtPlayer(s.x, s.z); }
       }
       if (s.life > 0 && Math.hypot(p.x - s.x, p.z - s.z) < 0.45 && Math.abs(p.y + 0.45 - s.y) < 0.55) { hurtPlayer(s.x - s.vx, s.z - s.vz); s.life = 0; }
@@ -1326,13 +1653,24 @@ function updateLevel(dt) {
     if (it.popping) { it.vy -= 16 * dt; it.y += it.vy * dt; it.x += (p.x - it.x) * dt * 2.2; it.z += (p.z - it.z) * dt * 2.2; const sp = supportAt(it.x, it.z, it.y); if (it.y < sp.h + 0.45 && it.vy < 0) { it.y = sp.h + 0.45; it.popping = false; } }
     if (p.faint <= 0 && Math.hypot(it.x - p.x, it.z - p.z) < 0.6 && Math.abs(it.y - (p.y + 0.45)) < 0.8) collect(it);
   }
-  for (const cp of LV.checks) if (!cp.on && p.z > cp.z - 0.3) { LV.checks.forEach(c => c.on = false); cp.on = true; P.checkpoint = cp; SFX.check(); popup3(cp.x, cp.y + 1.6, cp.z, 'CHECKPOINT', '#7fffa0'); puff3(cp.x, cp.y + 1.2, cp.z, 14, '#7fffa0', 3, 0.6, 2); if (p.hp < p.maxHp) p.hp = p.maxHp; }
+  for (const cp of LV.checks) if (!cp.reached && (LV.reverse ? p.z > cp.z - 0.3 : p.z > cp.z - 0.3)) { cp.reached = true; LV.checks.forEach(c => c.on = false); cp.on = true; P.checkpoint = cp; SFX.check(); popup3(cp.x, cp.y + 1.6, cp.z, 'CHECKPOINT', '#7fffa0'); puff3(cp.x, cp.y + 1.2, cp.z, 14, '#7fffa0', 3, 0.6, 2); if (p.hp < p.maxHp) p.hp = p.maxHp; }
   if (LV.exit && (!LV.boss || LV.boss.state === 'dead') && p.faint <= 0 && p.z > LV.exit.z - 0.4) finishLevel();
   for (const q of particles) { q.vy -= q.g * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; q.life -= dt; }
   particles = particles.filter(q => q.life > 0);
   for (const q of popups) { q.t -= dt; q.y += 0.8 * dt; }
   popups = popups.filter(q => q.t > 0);
   updateCamera(dt);
+}
+function ambient(dt) {
+  const th = LV.th, p = P, rv = LV.reverse ? -1 : 1;
+  const spawn = (col, vx, vy, vz, life, y0, g) => particles.push({ x: rand(-5, 5), y: y0, z: p.z + rv * rand(1, 14), vx, vy, vz, life, max: life, col, g });
+  if (Math.random() > dt * 18) return;
+  if (th.bg === 'jungle' || th.deco === 'palm') spawn(Math.random() < 0.5 ? '#5fd070' : '#f0a040', rand(-0.5, 0.5), -0.6, 0, 3, rand(2.5, 4), 0);
+  else if (th.bg === 'desert') spawn('#f8e0a8', rand(1.5, 3), 0, 0, 1.2, rand(0.2, 1.5), 0);
+  else if (th.bg === 'snow') { spawn('#ffffff', rand(-0.6, 0.6), -1.2, 0, 3.5, rand(2.5, 4.5), 0); spawn('#ffffff', rand(-0.6, 0.6), -1.0, 0, 3.5, rand(2.5, 4.5), 0); }
+  else if (th.bg === 'swamp' || th.bg === 'tomb') spawn(Math.random() < 0.5 ? '#c8ff6a' : '#8ff6ff', rand(-0.3, 0.3), rand(-0.2, 0.3), 0, 2, rand(0.5, 2.2), 0);
+  else if (th.bg === 'shrine') spawn('#fff6a0', 0, 0.4, 0, 1.6, rand(0.3, 2.5), 0);
+  else if (th.bg === 'temple') spawn('#d8c8a8', rand(-0.2, 0.2), -0.2, 0, 2.5, rand(1, 3), 0);
 }
 function updateCamera(dt) {
   const k = 1 - Math.exp(-7 * dt), rv = LV && LV.reverse ? -1 : 1;
@@ -1352,18 +1690,21 @@ function caughtByChase() {
 const fmtTime = t => { const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(2); };
 function collect(it) {
   it.taken = true;
+  if (collectExt(it)) return;
   if (it.type === 'gem') { P.gems++; SFX.gem(); puff3(it.x, it.y, it.z, 4, '#4ff0d0', 1.5, 0.35, 0); }
   else if (it.type === 'heart') { if (P.hp < P.maxHp) { P.hp++; popup3(it.x, it.y + 0.6, it.z, '+1 HEART', '#ff8aa0'); } else { P.gems += 5; popup3(it.x, it.y + 0.6, it.z, '+5', '#4ff0d0'); } SFX.heart(); }
   else if (it.type === 'idol') { P.gotIdols[it.idx] = true; SFX.idol(); puff3(it.x, it.y, it.z, 20, '#ffd23a', 3.5, 0.9, 4); popup3(it.x, it.y + 0.7, it.z, it.ghost ? 'IDOL (FOUND)' : 'GOLDEN IDOL!', '#ffd23a'); shake(1.5); }
+  else if (it.type === 'spirit') { if (it.need && !hasPower(it.need)) { it.taken = false; return; } P.gotSpirit = true; SFX.map(); puff3(it.x, it.y, it.z, 26, '#c87aff', 4, 1.0, 3); popup3(it.x, it.y + 0.7, it.z, it.ghost ? 'SPIRIT GEM (FOUND)' : 'SPIRIT GEM!', '#e0a8ff'); shake(2); }
   else if (it.type === 'map') { P.gotMap = true; SFX.map(); puff3(it.x, it.y, it.z, 26, '#8ff6ff', 4, 1.0, 3); if (it.ghost) popup3(it.x, it.y + 0.7, it.z, 'PIECE (FOUND)', '#8ff6ff'); else P.mapFlash = 1.6; shake(2); }
 }
 function killEnemy(e) { e.dead = true; puff3(e.x, e.y + e.h / 2, e.z, 14, e.type === 'guardian' ? '#a8ad94' : e.type === 'mummy' ? '#e8dcc0' : '#ffffff', 3, 0.5); const gain = e.type === 'guardian' || e.type === 'mummy' ? 5 : e.type === 'cobra' ? 3 : e.summoned ? 0 : 1; P.gems += gain; popup3(e.x, e.y + e.h + 0.3, e.z, '+' + gain, '#4ff0d0'); }
 function damageEnemy(e, d) {
   if (e.hurtT > 0.15) return; e.hp -= d; e.hurtT = 0.35; SFX.hit();
-  const dx = e.x - P.x, dz = e.z - P.z, l = Math.hypot(dx, dz) || 1; if (e.type !== 'flytrap' && e.type !== 'piranha') { const k = e.type === 'guardian' || e.type === 'mummy' ? 0.25 : 0.5; e.x += dx / l * k; e.z += dz / l * k; }
+  const dx = e.x - P.x, dz = e.z - P.z, l = Math.hypot(dx, dz) || 1; if (e.type !== 'flytrap' && e.type !== 'piranha') { const k = e.type === 'guardian' || e.type === 'mummy' || e.type === 'snowman' ? 0.2 : 0.5; e.x += dx / l * k; e.z += dz / l * k; }
   if (e.hp <= 0) killEnemy(e);
 }
 function updateEnemy(e, dt) {
+  if (updateExtEnemy(e, dt)) return;
   const p = P, dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz);
   const s = segAt(e.z), hw = s ? s.w / 2 - 0.4 : 1.6;
   if (e.type === 'scorpion') {
@@ -1498,11 +1839,17 @@ function finishLevel() {
   rec.best = Math.max(rec.best || 0, P.gems); save.gems += P.gems;
   rec.crates = Math.max(rec.crates || 0, LV.crateBroken); const allNow = LV.crateTotal > 0 && LV.crateBroken >= LV.crateTotal; const newBadge = allNow && !rec.allCrates; if (allNow) rec.allCrates = true;
   const after = regionPieces(reg), reveal = after.total > 0 && after.got >= after.total && before.got < before.total;
+  let newSpirit = false; if (P.gotSpirit) { newSpirit = !rec.spirit; rec.spirit = true; }
+  let newPower = null; if (LV.def.power && !hasPower(LV.def.power)) { save.powers = save.powers || {}; save.powers[LV.def.power] = true; newPower = LV.def.power; }
+  let golden = false; const sp = spiritTotals(); if (sp.total > 0 && sp.got >= sp.total && !save.golden) { save.golden = true; golden = true; setGolden(true); }
+  let newSticker = false; if (P.gotSticker) { newSticker = !rec.sticker; rec.sticker = true; }
+  if (P.gotVault) rec.vault = true;
+  let newCgem = null; if (P.gotCgem) { save.cgems = save.cgems || {}; if (!save.cgems[P.gotCgem]) newCgem = P.gotCgem; save.cgems[P.gotCgem] = true; }
   let time = null, relicNow = false, newRelic = false;
   if (P.trial) { time = P.trial.t; rec.bestTime = Math.min(rec.bestTime || 1e9, time); relicNow = time <= LV.relicTime; newRelic = relicNow && !rec.relic; if (relicNow) rec.relic = true; }
   writeSave();
   const info = levelInfo(reg, LV.id);
-  completeInfo = { name: LV.def.name, gems: P.gems, idolsHave: rec.idols.filter(Boolean).length, idolsTotal: info.idols, map: info.maps > 0, mapHave: rec.map, newMap, reveal, firstClear, boss: !!LV.boss, bonus: !!LV.def.bonus, crates: LV.crateBroken, crateTotal: LV.crateTotal, badge: allNow, newBadge, time, relicTime: LV.relicTime, relicNow, newRelic, bestTime: rec.bestTime };
+  completeInfo = { name: LV.def.name, gems: P.gems, idolsHave: rec.idols.filter(Boolean).length, idolsTotal: info.idols, map: info.maps > 0, mapHave: rec.map, newMap, reveal, firstClear, boss: !!LV.boss, bonus: !!LV.def.bonus, crates: LV.crateBroken, crateTotal: LV.crateTotal, badge: allNow, newBadge, time, relicTime: LV.relicTime, relicNow, newRelic, bestTime: rec.bestTime, newSpirit, spirit: rec.spirit, hasSpirit: levelInfo(reg, LV.id).spirit > 0, newPower, golden, dock: reg.nodes.some(n => n.airship && n.req && n.req.includes(LV.id)), letters: P.letters || {}, letterCount: LV.letterCount || 0, newSticker, newCgem };
 }
 
 // ---------------------------------------------------------------- 3D rendering
@@ -1567,6 +1914,8 @@ function drawSegment(i) {
     }
     poly([proj(-hw, h, zN), proj(-hw, top, zN), proj(-hw, top, zF), proj(-hw, h, zF)], fcol(a ? th.wall : th.wall2, dz));
     poly([proj(hw, h, zN), proj(hw, top, zN), proj(hw, top, zF), proj(hw, h, zF)], fcol(a ? th.wall : th.wall2, dz));
+    if (dz < 24) { const lc = fcol(mix(th.wall2, '#000000', 0.3), dz), hc = fcol(mix(th.wall, '#ffffff', 0.18), dz);
+      for (const sx of [-hw, hw]) { poly([proj(sx, h + 0.52, zN), proj(sx, h + 0.58, zN), proj(sx, h + 0.58, zF), proj(sx, h + 0.52, zF)], lc); poly([proj(sx, top - 0.1, zN), proj(sx, top, zN), proj(sx, top, zF), proj(sx, top - 0.1, zF)], hc); const jz = i + (a ? 0.5 : 0); if ((jz - cam.z) * REV > 0.3) poly([proj(sx, h, jz - 0.03), proj(sx, h + 0.55, jz - 0.03), proj(sx, h + 0.55, jz + 0.03), proj(sx, h, jz + 0.03)], lc); } }
   } else if (s.side === 'water') {
     const t = Math.floor(gameT * 2 + i) % 2;
     poly([proj(-14, s.base, zN), proj(14, s.base, zN), proj(14, s.base, zF), proj(-14, s.base, zF)], fcol(t ? th.water : th.water2, dz));
@@ -1576,10 +1925,26 @@ function drawSegment(i) {
   if (s.type === 'sand') col = a ? th.sand : th.sand2;
   if (s.type === 'water') col = (Math.floor(gameT * 2 + i) % 2) ? th.water : th.water2;
   if (s.type === 'quick') col = (Math.floor(gameT * 1.5 + i) % 2) ? (th.quick || '#b08040') : (th.quick2 || '#9a6c34');
+  if (s.type === 'ice') col = a ? (th.ice || '#a8e4ff') : (th.ice2 || '#8ad0f4');
   if (cam.y > h) {
     poly([proj(-hw, h, zN), proj(hw, h, zN), proj(hw, h, zF), proj(-hw, h, zF)], fcol(col, dz));
-    if (s.type !== 'water') { poly([proj(-hw, h, zN), proj(-hw + 0.18, h, zN), proj(-hw + 0.18, h, zF), proj(-hw, h, zF)], fcol(th.edge, dz)); poly([proj(hw - 0.18, h, zN), proj(hw, h, zN), proj(hw, h, zF), proj(hw - 0.18, h, zF)], fcol(th.edge, dz)); }
-    if (LV.cart) for (const lx of [-1.4, 0, 1.4]) {
+    if (s.type !== 'water') {
+      if (s.walls) { const ao = mix(col, '#000000', 0.28); poly([proj(-hw, h, zN), proj(-hw + 0.35, h, zN), proj(-hw + 0.35, h, zF), proj(-hw, h, zF)], fcol(ao, dz)); poly([proj(hw - 0.35, h, zN), proj(hw, h, zN), proj(hw, h, zF), proj(hw - 0.35, h, zF)], fcol(ao, dz)); }
+      poly([proj(-hw, h, zN), proj(-hw + 0.14, h, zN), proj(-hw + 0.14, h, zF), proj(-hw, h, zF)], fcol(th.edge, dz)); poly([proj(hw - 0.14, h, zN), proj(hw, h, zN), proj(hw, h, zF), proj(hw - 0.14, h, zF)], fcol(th.edge, dz));
+      if (th.bg === 'temple' || th.bg === 'tomb' || th.bg === 'shrine') { const zs = REV > 0 ? i : i + 1; if (zs === zN || (zs - cam.z) * REV > 0.3) poly([proj(-hw, h, zs - 0.03), proj(hw, h, zs - 0.03), proj(hw, h, zs + 0.03), proj(-hw, h, zs + 0.03)], fcol(mix(col, '#000000', 0.3), dz)); }
+      if (s.dec && dz < 22) for (const d of s.dec) { const zz = i + d.z; if ((zz - cam.z) * REV < 0.4) continue; const q = proj(d.x, h, zz); if (!q) continue; const w = Math.max(1, Math.round(d.s * q.s)); let c;
+        if (s.type === 'ice') c = d.k < 0.5 ? '#ffffff' : mix(col, '#4a8ac0', 0.3);
+        else if (s.type === 'sand' || th.bg === 'desert') c = d.k < 0.5 ? mix(col, '#7a4a20', 0.35) : mix(col, '#ffffff', 0.25);
+        else if (s.type === 'quick') c = mix(col, '#000000', 0.25);
+        else if (th.bg === 'jungle' || th.bg === 'swamp') c = d.k < 0.45 ? '#4fae3a' : d.k < 0.75 ? '#8a8aa0' : mix(col, '#000000', 0.3);
+        else c = d.k < 0.5 ? mix(col, '#000000', 0.3) : mix(col, '#ffffff', 0.2);
+        bx.fillStyle = fcol(c, dz);
+        if ((th.bg === 'jungle' || th.bg === 'swamp') && d.k < 0.45) { bx.fillRect(Math.round(q.x - w), Math.round(q.y - w), Math.max(1, Math.round(w / 2)), w); bx.fillRect(Math.round(q.x), Math.round(q.y - w * 1.4), Math.max(1, Math.round(w / 2)), Math.round(w * 1.4)); bx.fillRect(Math.round(q.x + w), Math.round(q.y - w), Math.max(1, Math.round(w / 2)), w); }
+        else if (th.bg === 'temple' || th.bg === 'tomb' || th.bg === 'shrine') { if (d.k < 0.5) bx.fillRect(Math.round(q.x - w * 2), Math.round(q.y), w * 4, Math.max(1, Math.round(w / 3))); else bx.fillRect(Math.round(q.x), Math.round(q.y), w, Math.max(1, Math.round(w / 2))); }
+        else bx.fillRect(Math.round(q.x - w * 1.5), Math.round(q.y), w * 3, Math.max(1, Math.round(w / 2)));
+      }
+    }
+    if (LV.cart && !LV.ride) for (const lx of [-1.4, 0, 1.4]) {
       const zc = i + 0.5; if ((zc - cam.z) * REV > 0.3) poly([proj(lx - 0.55, h, zc - 0.07), proj(lx + 0.55, h, zc - 0.07), proj(lx + 0.55, h, zc + 0.07), proj(lx - 0.55, h, zc + 0.07)], fcol('#5a3a1a', dz));
       for (const rx of [-0.38, 0.38]) poly([proj(lx + rx - 0.04, h, zN), proj(lx + rx + 0.04, h, zN), proj(lx + rx + 0.04, h, zF), proj(lx + rx - 0.04, h, zF)], fcol('#8a8aa0', dz));
     }
@@ -1615,9 +1980,11 @@ function drawLevel3D() {
   // bucket objects by segment
   const buckets = {};
   const add = (z, draw) => { const i = Math.floor(z); if (i < c0 || i > c1 || (z - cam.z) * REV < 0.3) return; (buckets[i] || (buckets[i] = [])).push({ z, draw }); };
-  for (const d of LV.deco) if ((d.z - cam.z) * REV > 0.5) add(d.z, () => billboard(SPR.deco[d.kind], d.x, d.y, d.z, d.kind === 'fern' ? 0.9 : d.kind === 'tree' ? 3.6 : d.kind === 'deadtree' ? 2.6 : d.kind === 'palm' ? 3.2 : d.kind === 'cactus' ? 1.8 : 2.4));
+  for (const d of LV.deco) if ((d.z - cam.z) * REV > 0.5) add(d.z, () => billboard(SPR.deco[d.kind], d.x, d.y, d.z, d.kind === 'fern' ? 0.9 : d.kind === 'tree' ? 3.6 : d.kind === 'deadtree' ? 2.6 : d.kind === 'palm' ? 3.2 : d.kind === 'cactus' ? 1.8 : d.kind === 'pine' ? 3.0 : d.kind === 'crystal' ? 1.3 : 2.4));
   for (const c of LV.crates) if (!c.broken && c.kind === 'ghost') add(c.z, () => { bx.strokeStyle = 'rgba(255,255,255,' + (0.45 + Math.sin(gameT * 4) * 0.2) + ')'; bx.lineWidth = 1; const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]]; for (const yy of [c.y, c.y + 0.8]) { bx.beginPath(); let ok = true; pts.forEach(([a, b], k) => { const q = proj(c.x + a * 0.4, yy, c.z + b * 0.4); if (!q) { ok = false; return; } if (k === 0) bx.moveTo(q.x, q.y); else bx.lineTo(q.x, q.y); }); if (ok) { bx.closePath(); bx.stroke(); } } for (const [a, b] of pts) { const q1 = proj(c.x + a * 0.4, c.y, c.z + b * 0.4), q2 = proj(c.x + a * 0.4, c.y + 0.8, c.z + b * 0.4); if (q1 && q2) { bx.beginPath(); bx.moveTo(q1.x, q1.y); bx.lineTo(q2.x, q2.y); bx.stroke(); } } });
-  for (const c of LV.crates) if (!c.broken && c.kind !== 'ghost') add(c.z, () => { if (c.kind === 'nitro') { const j = Math.sin(gameT * 25 + c.z * 7) > 0.6 ? 0.03 : 0; c.jy = j; } const fuse = c.fuse > 0 && Math.floor(c.fuse * 8) % 2; drawBox(c.x - 0.4, c.x + 0.4, c.y + (c.jy || 0), c.y + 0.8 + (c.jy || 0), c.z - 0.4, c.z + 0.4, fuse ? '#ffffff' : SPR.crateTop[c.kind], SPR.crateSide[c.kind], SPR.crateTex[c.kind]); if (c.fuse > 0) { const p = proj(c.x, c.y + 1.3, c.z); if (p) pending.push([String(Math.ceil(c.fuse)), p.x * 2, p.y * 2, '#ff5a3a']); } });
+  for (const c of LV.crates) if (!c.broken && c.kind === 'rock') add(c.z, () => { shadow(c.x, c.z, c.y, 0.5); billboard(LV.th.bg === 'snow' ? SPR.rockSnow : SPR.rock, c.x, c.y - 0.05, c.z, 0.95); });
+  drawExtObjects(add); drawExtObjects2(add);
+  for (const c of LV.crates) if (!c.broken && c.kind !== 'ghost' && c.kind !== 'rock') add(c.z, () => { if (c.kind === 'nitro') { const j = Math.sin(gameT * 25 + c.z * 7) > 0.6 ? 0.03 : 0; c.jy = j; } const fuse = c.fuse > 0 && Math.floor(c.fuse * 8) % 2; drawBox(c.x - 0.4, c.x + 0.4, c.y + (c.jy || 0), c.y + 0.8 + (c.jy || 0), c.z - 0.4, c.z + 0.4, fuse ? '#ffffff' : SPR.crateTop[c.kind], SPR.crateSide[c.kind], SPR.crateTex[c.kind]); if (c.fuse > 0) { const p = proj(c.x, c.y + 1.3, c.z); if (p) pending.push([String(Math.ceil(c.fuse)), p.x * 2, p.y * 2, '#ff5a3a']); } });
   for (const l of LV.lifts) add(l.z, () => drawBox(l.x - 0.8, l.x + 0.8, l.y - 0.35, l.y, l.z - 0.8, l.z + 0.8, th.stoneL || '#c0c0d4', th.stoneD || '#55556e', null, th.stone || '#8a8aa0'));
   for (const w of LV.walls) if (!w.broken) add(w.z, () => { const s = segAt(w.z), hw = s ? s.w / 2 : 2; drawBox(-hw, hw, w.base, w.base + 1.6, w.z - 0.3, w.z + 0.3, '#ffe09a', '#b8823a', SPR.sandTex); });
   for (const g of LV.gates) add(g.z, () => { const s = segAt(g.z), hw = s ? s.w / 2 : 2, lift = g.open * 1.75; if (lift < 1.75) drawBox(-hw, hw, g.base, g.base + 1.8 - lift, g.z - 0.15, g.z + 0.15, '#6a5a7a', '#4a3a5a', SPR.gateTex); });
@@ -1632,23 +1999,26 @@ function drawLevel3D() {
   for (const it of LV.items) if (!it.taken) add(it.z, () => {
     const bob = it.popping ? 0 : Math.sin(gameT * 3 + it.z) * 0.08;
     shadow(it.x, it.z, it.y, 0.2);
+    if (drawExtItem(it, bob)) return;
     if (it.type === 'gem') billboard(SPR.gem[Math.floor(gameT * 6 + it.z) % 4].r, it.x, it.y - 0.18 + bob, it.z, 0.36);
     else if (it.type === 'idol') billboard(SPR.idol.r, it.x, it.y - 0.25 + bob, it.z, 0.6, it.ghost ? 0.4 : 1);
     else if (it.type === 'map') billboard(SPR.map.r, it.x, it.y - 0.25 + bob, it.z, 0.55, it.ghost ? 0.4 : 1);
     else if (it.type === 'heart') billboard(SPR.heart.r, it.x, it.y - 0.2 + bob, it.z, 0.4);
+    else if (it.type === 'spirit') { const locked = it.need && !hasPower(it.need); const pp = billboard(SPR.spiritGem, it.x, it.y - 0.3 + bob, it.z, 0.65, it.ghost || locked ? 0.45 : 1); if (pp && !locked && Math.sin(gameT * 6 + it.z) > 0.5) { bx.fillStyle = '#ffffff'; bx.fillRect(Math.round(pp.x + 0.2 * pp.s), Math.round(pp.y - 0.6 * pp.s), 2, 2); } }
   });
   for (const e of LV.ents) if (!e.hidden) add(e.z, () => drawEnemy3D(e));
   if (LV.boss && LV.boss.state !== 'dead') {
     if (LV.boss.type === 'sphinx') { const B = LV.boss; add(B.z + 1.5, () => drawSphinx(B)); for (const sx of [-2.5, 2.5]) add(B.z - 2.8, () => { const up = B.state === 'raise' ? 1.2 * Math.min(1, (1 - B.st) * 2) : 0; drawBox(sx - 0.7, sx + 0.7, B.base + up, B.base + 0.7 + up, B.z - 3.4, B.z - 2.2, '#f0d090', '#a88048', SPR.paw); }); }
+    else if (LV.boss.type === 'yeti') add(LV.boss.z, () => drawYeti(LV.boss));
     else add(LV.boss.z, () => drawBoss3D(LV.boss));
   }
   for (const bm of LV.beams) add(bm.z, () => { const s = segAt(bm.z), hw = s ? s.w / 2 : 5, col = Math.floor(gameT * 16) % 2 ? '#ff3a3a' : '#ffd23a'; poly([proj(-hw, bm.base, bm.z), proj(hw, bm.base, bm.z), proj(hw, bm.base + 0.3, bm.z), proj(-hw, bm.base + 0.3, bm.z)], col); poly([proj(-hw, bm.base + 0.08, bm.z), proj(hw, bm.base + 0.08, bm.z), proj(hw, bm.base + 0.2, bm.z), proj(-hw, bm.base + 0.2, bm.z)], '#ffffff'); });
   if (LV.watch && !P.trial) add(LV.watch.z, () => { billboard(SPR.watch, LV.watch.x, LV.watch.y + 0.3 + Math.sin(gameT * 3) * 0.08, LV.watch.z, 0.6); const p = proj(LV.watch.x, LV.watch.y + 1.2, LV.watch.z); if (p) pending.push([fmtTime(LV.relicTime), p.x * 2, p.y * 2, '#ffd23a']); });
-  if (LV.chase && LV.chase.on) add(LV.chase.z, () => drawSandWall(LV.chase));
+  if (LV.chase && LV.chase.on) add(LV.chase.z, () => LV.chase.kind === 'snowball' ? drawSnowball(LV.chase) : drawSandWall(LV.chase));
   for (const s of LV.shots) add(s.z, () => {
     if (s.type === 'dart') { const a = proj(s.x - 0.25, s.y, s.z), b = proj(s.x + 0.25, s.y, s.z); if (a && b) { bx.fillStyle = '#5a3a1a'; bx.fillRect(Math.round(Math.min(a.x, b.x)), Math.round(a.y), Math.max(2, Math.round(Math.abs(b.x - a.x))), Math.max(1, Math.round(0.05 * a.s))); bx.fillStyle = '#ee3a52'; bx.fillRect(Math.round(s.vx > 0 ? a.x : b.x - 2), Math.round(a.y - 1), 2, 3); } }
     else { if (s.type === 'rock') { const tp = proj(s.tx, P.y + 0.02, s.tz); if (tp) { bx.strokeStyle = Math.floor(gameT * 10) % 2 ? '#ff5a3a' : '#ffd23a'; bx.lineWidth = 1; bx.beginPath(); bx.ellipse(tp.x, tp.y, 0.6 * tp.s, 0.2 * tp.s, 0, 0, 7); bx.stroke(); } }
-      shadow(s.x, s.z, s.y, s.type === 'rock' ? 0.4 : 0.15); const p = proj(s.x, s.y, s.z); if (!p) return; const r = Math.max(1.5, (s.type === 'rock' ? 0.35 : 0.13) * p.s); bx.fillStyle = INK; bx.fillRect(Math.round(p.x - r - 1), Math.round(p.y - r - 1), Math.round(r * 2 + 2), Math.round(r * 2 + 2)); bx.fillStyle = s.type === 'rock' ? '#a8ad94' : '#9cff3a'; bx.fillRect(Math.round(p.x - r), Math.round(p.y - r), Math.round(r * 2), Math.round(r * 2)); }
+      shadow(s.x, s.z, s.y, s.type === 'rock' ? 0.4 : 0.15); const p = proj(s.x, s.y, s.z); if (!p) return; const r = Math.max(1.5, (s.type === 'rock' ? 0.35 : s.type === 'snow' ? 0.18 : 0.13) * p.s); bx.fillStyle = INK; bx.fillRect(Math.round(p.x - r - 1), Math.round(p.y - r - 1), Math.round(r * 2 + 2), Math.round(r * 2 + 2)); bx.fillStyle = s.snow || s.type === 'snow' ? '#ffffff' : s.type === 'rock' ? '#a8ad94' : '#9cff3a'; bx.fillRect(Math.round(p.x - r), Math.round(p.y - r), Math.round(r * 2), Math.round(r * 2)); }
   });
   for (const w of LV.waves) add(REV > 0 ? Math.max(cam.z + 0.4, w.z) : Math.min(cam.z - 0.4, w.z), () => { bx.strokeStyle = '#e8d8a8'; bx.lineWidth = 2; bx.beginPath(); let first = true; for (let a = 0; a <= 6.3; a += 0.2) { const p = proj(w.x + Math.cos(a) * w.r, w.y + 0.1, w.z + Math.sin(a) * w.r); if (!p) { first = true; continue; } if (first) { bx.moveTo(p.x, p.y); first = false; } else bx.lineTo(p.x, p.y); } bx.stroke(); });
   for (const q of particles) add(q.z, () => { const p = proj(q.x, q.y, q.z); if (!p) return; const sz = Math.max(1, Math.round(0.07 * p.s)); bx.globalAlpha = clamp(q.life / q.max * 1.5, 0, 1); bx.fillStyle = q.col; bx.fillRect(Math.round(p.x), Math.round(p.y), sz, sz); bx.globalAlpha = 1; });
@@ -1680,14 +2050,12 @@ function drawPlayer3D() {
   }
   const sink = (p.sink || 0) * 0.9;
   let pp;
-  if (LV.cart) {
-    shadow(p.x, p.z, p.y, 0.6);
-    pp = billboard(img, p.x, p.y + 0.15, p.z + 0.05, 1.1);
-    drawBox(p.x - 0.5, p.x + 0.5, p.y + 0.05, p.y + 0.62, p.z - 0.45, p.z + 0.55, '#b8804a', '#5a3a20', SPR.cartTex);
-  } else pp = billboard(img, p.x, p.y - 0.03 - sink, p.z, 1.2);
+  if (LV.cart) pp = drawRide(img);
+  else pp = billboard(img, p.x, p.y - 0.03 - sink, p.z, 1.2);
   if (sink > 0 && pp) { const q = proj(p.x, p.y, p.z); if (q) { bx.fillStyle = LV.th.quick || '#b08040'; bx.beginPath(); bx.ellipse(q.x, q.y, 0.5 * q.s, 0.16 * q.s, 0, 0, 7); bx.fill(); bx.fillRect(Math.round(q.x - 0.5 * q.s), Math.round(q.y), Math.round(q.s), Math.round(0.2 * q.s)); } }
   if (p.spinT > 0 && pp) { bx.strokeStyle = 'rgba(255,255,255,0.7)'; bx.lineWidth = 1; for (let k = 0; k < 2; k++) { bx.beginPath(); bx.ellipse(pp.x, pp.y - (0.3 + k * 0.3) * pp.s, 0.8 * pp.s, 0.22 * pp.s, 0, gameT * 20 + k, gameT * 20 + k + 3.5); bx.stroke(); } }
-  if (p.mask > 0 && pp) { const a = gameT * 3; billboard(SPR.mask, p.x + Math.cos(a) * 0.55, p.y + 0.9 + Math.sin(a * 2) * 0.1, p.z + Math.sin(a) * 0.3, 0.45); if (p.mask > 1) { const p2 = proj(p.x + Math.cos(a) * 0.55, p.y + 1.45, p.z + Math.sin(a) * 0.3); if (p2) { bx.fillStyle = '#ffd23a'; bx.fillRect(Math.round(p2.x) - 1, Math.round(p2.y) - 1, 3, 3); } } }
+  if (p.superInv > 0 && pp) { for (let k = 0; k < 3; k++) { const a = gameT * 6 + k * 2.09; billboard(SPR.mask, p.x + Math.cos(a) * 0.7, p.y + 0.5 + Math.sin(gameT * 4 + k) * 0.2, p.z + Math.sin(a) * 0.4, 0.4); } }
+  else if (p.mask > 0 && pp) { const a = gameT * 3; billboard(SPR.mask, p.x + Math.cos(a) * 0.55, p.y + 0.9 + Math.sin(a * 2) * 0.1, p.z + Math.sin(a) * 0.3, 0.45); if (p.mask > 1) { const p2 = proj(p.x + Math.cos(a) * 0.55, p.y + 1.45, p.z + Math.sin(a) * 0.3); if (p2) { bx.fillStyle = '#ffd23a'; bx.fillRect(Math.round(p2.x) - 1, Math.round(p2.y) - 1, 3, 3); } } }
 }
 function drawSandWall(C) {
   const s = segAt(C.z), base = s && s.type !== 'pit' ? s.h : 0, hw = (s ? s.w / 2 : 2) + 2;
@@ -1705,6 +2073,7 @@ function drawSphinx(B) {
   if (pp && B.state === 'beams') { bx.fillStyle = Math.floor(gameT * 12) % 2 ? '#ff3a3a' : '#ffd23a'; const q = proj(0, B.base + 2.5, B.z + 1.4); if (q) { bx.fillRect(Math.round(q.x - 0.9 * q.s), Math.round(q.y), Math.max(2, Math.round(0.4 * q.s)), Math.max(2, Math.round(0.25 * q.s))); bx.fillRect(Math.round(q.x + 0.5 * q.s), Math.round(q.y), Math.max(2, Math.round(0.4 * q.s)), Math.max(2, Math.round(0.25 * q.s))); } }
 }
 function drawEnemy3D(e) {
+  if (drawExtEnemy(e)) return;
   shadow(e.x, e.z, e.y, e.r * 0.9);
   const flash = e.hurtT > 0 && Math.floor(e.hurtT * 30) % 2 === 0;
   const fr = n => Math.floor(e.t * n) % 2, faceR = (e.dir > 0) === (REV > 0); let flash2 = false;
@@ -1839,8 +2208,11 @@ function buildMoreSprites() {
   SPR.crateTex.nitro = box(R => { R(0, 0, 16, 16, '#0e4a2a'); R(1, 1, 14, 14, '#2fd07a'); R(1, 1, 14, 2, '#9affc0'); R(3, 5, 3, 6, '#0e4a2a'); R(7, 5, 2, 6, '#0e4a2a'); R(10, 5, 3, 6, '#0e4a2a'); R(3, 12, 10, 1, '#0e4a2a'); });
   SPR.crateTex.switch = box(R => { R(0, 0, 16, 16, '#1a4a1a'); R(1, 1, 14, 14, '#4fcf5a'); R(1, 1, 14, 2, '#b8ff9a'); R(7, 3, 2, 7, '#ffffff'); R(7, 12, 2, 2, '#ffffff'); });
   SPR.crateTex.stone = box(R => { R(0, 0, 16, 16, '#7a5a30'); R(1, 1, 14, 14, '#d8b070'); R(1, 1, 14, 1, '#f0d090'); R(1, 7, 14, 1, '#a88048'); R(8, 1, 1, 6, '#a88048'); R(4, 8, 1, 7, '#a88048'); });
-  Object.assign(SPR.crateTop, { nitro: '#5fe0a0', switch: '#7fe07a', stone: '#f0d090' });
-  Object.assign(SPR.crateSide, { nitro: '#1a8a4a', switch: '#2f9a3a', stone: '#a88048' });
+  SPR.crateTex.spirit = box(R => { R(0, 0, 16, 16, '#2a1a4a'); R(1, 1, 14, 14, '#6a4aa0'); R(1, 1, 14, 1, '#9a7ad0'); R(1, 8, 14, 1, '#4a3478'); R(5, 3, 6, 3, '#c87aff'); R(7, 4, 2, 1, '#ffffff'); R(3, 11, 10, 2, '#4a3478'); });
+  SPR.crateTex.seal = box(R => { R(0, 0, 16, 16, '#3a3040'); R(1, 1, 14, 14, '#8a8094'); R(1, 1, 14, 1, '#b8b0c0'); R(7, 2, 2, 12, '#ffd23a'); R(4, 7, 8, 2, '#ffd23a'); R(3, 3, 2, 1, '#5a5064'); R(11, 12, 2, 1, '#5a5064'); R(12, 4, 1, 3, '#5a5064'); });
+  Object.assign(SPR.crateTop, { nitro: '#5fe0a0', switch: '#7fe07a', stone: '#f0d090', spirit: '#8a6ac0', seal: '#b8b0c0' });
+  Object.assign(SPR.crateSide, { nitro: '#1a8a4a', switch: '#2f9a3a', stone: '#a88048', spirit: '#3a2a60', seal: '#5a5064' });
+  SPR.spiritGem = strSprite(['....ww....', '...wppw...', '..wpPPpw..', '.wpPPWPpw.', 'wpPPPWWPpw', '.pPPPPPPp.', '..pPPPPp..', '...pPPp...', '....pp....'], { w: '#f0d8ff', p: '#c87aff', P: '#8a3ad0', W: '#ffffff' }, INK);
   // scenery
   SPR.deco.cactus = strSprite(['....gg....', '....gG....', 'g...gg....', 'gg..gG..g.', '.g..gg..gg', '.gggggg.g.', '....gG.gg.', '....gggg..', '....gG....', '....gg....', '....gG....', '...gggg...'], { g: '#3f9a4a', G: '#6fd07a' }, INK);
   SPR.deco.palm = strSprite(['.gg....gg.....', 'g..gggg..gg...', '.gggGGggg..g..', 'g..ggtggg.....', '.....tt.......', '.....tt.......', '......tt......', '......tt......', '.....tt.......', '.....tt.......', '......tt......', '....tttt......'], { g: '#2f9a48', G: '#5fd070', t: '#8a5a2a' }, INK);
@@ -1864,6 +2236,664 @@ function buildMoreSprites() {
   };
   SPR.sphinx = { up: sph(false), down: sph(true) };
   SPR.paw = box(R => { R(0, 4, 16, 12, '#d8b070'); R(0, 4, 16, 2, '#f0d090'); R(3, 12, 1, 4, '#a88048'); R(7, 12, 1, 4, '#a88048'); R(11, 12, 1, 4, '#a88048'); });
+}
+
+// ---- golden Tuck (reward for every Spirit Gem)
+let goldOrig = null;
+function goldify(c) {
+  const o = mkCanvas(c.width, c.height), g = o.getContext('2d'); g.drawImage(c, 0, 0);
+  const d = g.getImageData(0, 0, o.width, o.height), a = d.data;
+  for (let i = 0; i < a.length; i += 4) { if (!a[i + 3]) continue; const r = a[i], gg = a[i + 1], b = a[i + 2];
+    if (r > gg + 20 && r > b + 40 && gg > 80) { const L = (r + gg) / 2 / 255; a[i] = 255; a[i + 1] = Math.min(255, 150 + L * 110); a[i + 2] = Math.min(255, 20 + L * 90); } }
+  g.putImageData(d, 0, 0); return o;
+}
+function setGolden(on) {
+  if (!goldOrig) goldOrig = { back: SPR.back, front: SPR.front, spin: SPR.spin };
+  if (!on) { Object.assign(SPR, goldOrig); return; }
+  const fr = f => ({ ...f, r: goldify(f.r) }); const set = S => { const o = {}; for (const k in S) o[k] = Array.isArray(S[k]) ? S[k].map(fr) : fr(S[k]); return o; };
+  SPR.back = set(goldOrig.back); SPR.front = set(goldOrig.front); SPR.spin = goldOrig.spin.map(goldify);
+}
+function spiritTotals() { let total = 0, got = 0; for (const R of REGIONS) for (const n of R.nodes) if (n.level && levelInfo(R, n.level).spirit > 0) { total++; if (save.levels[n.level] && save.levels[n.level].spirit) got++; } return { total, got }; }
+
+// =====================================================================
+//  EXTENSIONS: rides (warthog, raft, sled), stampedes, icicles,
+//  Frostfang enemies, the Yeti boss and side-view bonus rounds
+// =====================================================================
+function buildExtSprites() {
+  const S2 = (rows, pal) => { const r = strSprite(rows, pal, INK); return { r, l: flipC(r) }; };
+  const box = (draw) => { const c = mkCanvas(16, 16); const g = c.getContext('2d'); draw((x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); }); return c; };
+  // Rumble the warthog, seen from behind
+  const hb = { h: '#8a5a3a', H: '#5a3a22', m: '#3a2414', t: '#2a1a10', k: INK };
+  const hbTop = ['..h........h..', '.hH........Hh.', '.hhhhhmmhhhhh.', 'hhhhhhmmhhhhhh', 'hhhhhhmmhhhhhh', 'hhHhhhmmhhhHhh', 'hhhhhhhhhhhhhh', 'hhhhhhthhhhhhh', '.hhhhhtthhhhh.'];
+  SPR.hogBack = [strSprite(hbTop.concat(['.HHhH....HhHH.', '.HH........HH.', '.kk........kk.']), hb, INK), strSprite(hbTop.concat(['..HHhH..HhHH..', '..HH......HH..', '..kk......kk..']), hb, INK)];
+  const gt = { w: '#f4f4f8', W: '#c8c8d8', h: '#8a6a4a', k: INK, e: '#ffd23a' };
+  SPR.goat = [
+    S2(['h.h.........', '.hh.........', 'wwww........', 'wkww.wwwwww.', '.www.wwwwwwW', '..wwwwwwwwWW', '...WwwwwwwW.', '...w.w..w.w.', '...h.h..h.h.'], gt),
+    S2(['h.h.........', '.hh.........', 'wwww........', 'wkww.wwwwww.', '.www.wwwwwwW', '..wwwwwwwwWW', '...WwwwwwwW.', '..w..w..w..w', '..h..h..h..h'], gt)
+  ];
+  const pg = { b: '#2a2a40', w: '#ffffff', o: '#ff9a2a', k: INK, B: '#4a4a6a' };
+  SPR.penguin = [
+    S2(['...bbbb...', '..bbbbbb..', '..bwkbwk..', '..bboobb..', '.bbwwwwbb.', '.bwwwwwwb.', 'bbwwwwwwbb', '.bwwwwwwb.', '..bwwwwb..', '..oo..oo..'], pg),
+    S2(['..........', '..........', '..........', '.....bbbb.', 'oo.bbbbbbb', '.bbwwwwbwk', 'bbwwwwwwoo', '.bwwwwwwb.', '..BBBBBB..', '..........'], pg)
+  ];
+  const sm = { w: '#ffffff', W: '#c8d8f0', k: INK, o: '#ff8a2a', r: '#ee3a52', h: '#6a4a2a' };
+  SPR.snowman = [
+    S2(['...kkkk...', '...kkkk...', '..kkkkkk..', '..wwwwww..', '..wkwwkw..', '..wwwooo..', '..wwwwww..', '.rrrrrrrr.', 'hwwwwwwwwh', '.wwwkwwww.', 'wwwwwwwwwW', 'wwwwkwwwwW', 'wwwwwwwwWW', '.wwwwwwWW.'], sm),
+    S2(['...kkkk...', '...kkkk...', '..kkkkkk..', '..wwwwww..', '..wkwwkw..', '..wwwooo..', 'h.wwwwww..', '.hrrrrrrr.', '..wwwwwwww', '.wwwkwwwwh', 'wwwwwwwwwW', 'wwwwkwwwwW', 'wwwwwwwwWW', '.wwwwwwWW.'], sm)
+  ];
+  SPR.icicle = strSprite(['wwwwwww', 'wbbbbbw', '.wbbbw.', '.wbbbw.', '.wbbw..', '..wbw..', '..wbw..', '..ww...', '..w....'], { w: '#e8f8ff', b: '#8ad0f4' }, INK);
+  SPR.rock = strSprite(['...ggggg...', '..gGGGGgg..', '.gGGggggGg.', 'gGgggggggGg', 'gggggggggdg', 'ggggdggggdd', 'gggdddggddd', '.ddddddddd.'], { g: '#9a9aae', G: '#c8c8d8', d: '#6a6a80' }, INK);
+  SPR.rockSnow = strSprite(['...wwwww...', '..wwwwwwg..', '.wwGGggggg.', 'gGgggggggGg', 'gggggggggdg', 'ggggdggggdd', 'gggdddggddd', '.ddddddddd.'], { g: '#8a9ab8', G: '#b8c8e0', d: '#5a6a88', w: '#ffffff' }, INK);
+  SPR.logTex = box(R => { R(0, 0, 16, 16, '#4a2a14'); R(0, 2, 16, 12, '#8a5a2a'); R(0, 3, 16, 2, '#b07a3a'); R(0, 9, 16, 1, '#5a3a1a'); R(3, 6, 4, 1, '#5a3a1a'); R(10, 11, 4, 1, '#5a3a1a'); });
+  SPR.raftTex = box(R => { R(0, 0, 16, 16, '#4a2a14'); for (let i = 0; i < 4; i++) { R(i * 4, 1, 3, 14, i % 2 ? '#a8743a' : '#c08a4a'); R(i * 4, 1, 3, 2, '#d8a868'); } R(0, 5, 16, 1, '#e8d8a8'); R(0, 11, 16, 1, '#e8d8a8'); });
+  SPR.sledTex = box(R => { R(0, 0, 16, 16, '#5a1a1a'); R(1, 1, 14, 10, '#d83a3a'); R(1, 1, 14, 2, '#ff7a6a'); R(3, 5, 10, 2, '#ffd23a'); R(0, 12, 16, 2, '#c0c8d8'); R(0, 14, 2, 2, '#c0c8d8'); });
+  SPR.bonusTotem = strSprite(['..yyyy..', '.yYYYYy.', '.yYkkYy.', '.yYYkYy.', '.yYkYYy.', '.yYYYYy.', '.yYkYYy.', '.yyyyyy.', '.pppppp.', 'pPpPpPpp', 'pppppppp', '.pPPPPp.', '.pppppp.', 'pppppppp'], { y: '#ffd23a', Y: '#fff0a0', k: '#7a2a8a', p: '#8a4ac0', P: '#c87aff' }, INK);
+  SPR.deco.pine = strSprite(['.....w.....', '....www....', '...wgww....', '....ggg....', '..wgggww...', '...ggggg...', '.wwgggggww.', '..ggggggg..', '.gggggggggw', 'wggggggggg.', '....tt.....', '....tt.....'], { g: '#2a7a5a', w: '#ffffff', t: '#6a4a2a' }, INK);
+  SPR.deco.crystal = strSprite(['...c.....', '..cC...c.', '..cC..cC.', '.ccCC.cC.', '.cCCC.cC.', '.cCCCccCC', 'ccCCCcCCC', 'dddddddd.'], { c: '#8af0ff', C: '#4ab0e8', d: '#3a5a8a' }, INK);
+  // Yeti boss (front view)
+  const yp = { w: '#f4f8ff', W: '#c8d4ec', s: '#8aa0c8', k: INK, e: '#ff4a4a', m: '#5a2a3a', t: '#ffffff', b: '#4ab0e8' };
+  const yTop = ['......wwwwwwww......', '....wwwwwwwwwwww....', '...wwwwwwwwwwwwww...', '...wwssssssssssww...', '..wwsskeskkeksssww..', '..wwssssssssssssww..', '..wwsmmmmmmmmmmsww..', '..wwsmtmtmmtmtmsww..', '...wwssssssssssww...'];
+  const yBody = ['.wwwwwwwwwwwwwwwwww.', 'wwwwwwwwwwwwwwwwwwww', 'wwWwwwwwwwwwwwwwwWww', 'wwWwwwwwwwwwwwwwwWww', 'wwWwwwwwbbbbwwwwwWww', 'wwWWwwwwwbbwwwwwWWww', '.wwwwwwwwwwwwwwwwww.', '..wwwwwwwwwwwwwwww..', '..wwwwwww..wwwwwww..', '..wwwwww....wwwwww..', '.sssssss....sssssss.'];
+  const yArmsDown = ['ww................ww', 'ww................ww', 'sss..............sss'];
+  SPR.yeti = {
+    n: strSprite(yTop.concat(yBody, yArmsDown.map(r => r.replace(/[ws]/g, '.'))), yp, INK),
+    t: strSprite(['ww................ww', 'www..............www', '.www............www.'].concat(yTop, yBody), yp, INK),
+    s: strSprite(yTop.map(r => r.replace(/[ke]/g, 's').replace('sssssssss', 'skkssskks')).concat(yBody), yp, INK),
+    c: strSprite(['....................'].concat(yTop, yBody.slice(0, 9), ['.wwwwww......wwwwww.', 'ssssss........ssssss']), yp, INK)
+  };
+  SPR.crateTex.rock = SPR.logTex;
+  SPR.crateTop.rock = '#9a9aae'; SPR.crateSide.rock = '#6a6a80';
+}
+
+// ---------------------------------------------------------------- level objects
+function extBuildObj(L, o, base) {
+  switch (o.type) {
+    case 'log': L.logs.push({ z: Math.floor(o.z) + 0.5, base }); return true;
+    case 'driftlog': L.drifts.push({ z: o.z, base, x: 0, ph: o.z * 1.7, len: 1.7 }); return true;
+    case 'herd': L.herds.push({ z: o.z, base, side: o.side || -1, period: o.period || 3, off: o.off || 0, t: 0, animals: [], warn: false }); return true;
+    case 'icicle': L.icicles.push({ x: o.x, z: o.z, base, y: base + 3.4, st: 'hang', t: 0, vy: 0 }); return true;
+    case 'bonus': L.totems.push({ x: o.x, z: o.z, y: base, used: false }); return true;
+    case 'yeti': L.boss = makeYeti(o.x, o.z, base); L.bossHome = { x: o.x, z: o.z }; return true;
+  }
+  return false;
+}
+function makeYeti(x, z, base) { return { type: 'yeti', x, z, y: base, base, vx: 0, vz: 0, vy: 0, hp: 9, maxHp: 9, state: 'sleep', st: 0, hurtT: 0, throws: 0, stunHits: 0, r: 1.0, h: 2.6, dir: -1 }; }
+
+// ---------------------------------------------------------------- free rides (raft, sled)
+function updateFreeRide(dt) {
+  const p = P, raft = LV.ride === 'raft';
+  ['inv', 'echoCD', 'echoT'].forEach(k => { if (p[k] > 0) p[k] -= dt; });
+  const go = stateT > 1.0;
+  const ix = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  p.vx = approach(p.vx, ix * (raft ? 4.0 : 5.0), (raft ? 12 : 10) * dt);
+  const tv = !go ? 0 : keys.up ? (raft ? 7.2 : 9.4) : keys.down ? (raft ? 3.4 : 4.8) : (raft ? 5.4 : 7.2);
+  p.vz = approach(p.vz, tv, 7 * dt);
+  if (pressed.jump && p.onGround) { p.vy = raft ? 7.2 : 9.6; p.onGround = false; SFX.jump(); puff3(p.x, p.y, p.z, 6, raft ? '#e8ffff' : '#ffffff', 1.5, 0.3); }
+  p.vy = Math.max(p.vy - G3 * dt, -14);
+  const s = segAt(p.z), hw = (s ? s.w / 2 : 2.5) - (raft ? 0.65 : 0.5);
+  p.x += p.vx * dt; if (p.x > hw) { p.x = hw; p.vx = -Math.abs(p.vx) * 0.3; } if (p.x < -hw) { p.x = -hw; p.vx = Math.abs(p.vx) * 0.3; }
+  const nz = p.z + p.vz * dt, rw = raft ? 0.8 : 0.62;
+  for (const c of LV.crates) {
+    if (c.broken || c.kind === 'ghost' || Math.abs(c.x - p.x) > rw || Math.abs(c.z - nz) > 0.75 || p.y > c.y + 0.75) continue;
+    if (isHard(c) || c.kind === 'nitro' || c.kind === 'rock') { if (c.kind === 'nitro') explode(c); cartCrash(); return; }
+    breakCrate(c, 'hit');
+  }
+  p.z = clamp(nz, 0.3, LV.n - 0.3);
+  if (rideObstacles()) return;
+  const sup = supportAt(p.x, p.z, p.y + 0.35, 0.3);
+  p.y += p.vy * dt; const was = p.onGround; p.onGround = false;
+  if (sup.h > -1e8 && p.y <= sup.h && p.vy <= 0) { p.y = sup.h; p.vy = 0; p.onGround = true; p.lastGround = p.y; if (!was) { SFX.land(); puff3(p.x, p.y, p.z, 8, raft ? '#e8ffff' : '#ffffff', 2, 0.3); } }
+  if (p.onGround && p.vz > 1 && Math.random() < 0.35) particles.push({ x: p.x + rand(-0.5, 0.5), y: p.y + 0.05, z: p.z - 0.7, vx: rand(-1, 1), vy: rand(1, 2.5), vz: -1, life: 0.35, max: 0.35, col: raft ? (Math.random() < 0.5 ? '#ffffff' : '#a8f0ff') : '#ffffff', g: 8 });
+  p.run += dt * 6;
+  if (p.y < p.lastGround - 5) cartCrash();
+}
+function rideObstacles() {
+  const p = P;
+  for (const l of LV.logs) if (Math.abs(p.z - l.z) < 0.35 && p.y < l.base + 0.45) { SFX.thud(); cartCrash(); return true; }
+  for (const d of LV.drifts) if (Math.abs(p.z - d.z) < 0.45 && Math.abs(p.x - d.x) < d.len / 2 + 0.45 && p.y < d.base + 0.35) { cartCrash(); return true; }
+  return false;
+}
+
+// ---------------------------------------------------------------- per-frame level extras
+function updateExt(dt) {
+  const p = P;
+  for (const d of LV.drifts) d.x = Math.sin(gameT * 0.9 + d.ph) * 1.5;
+  // stampedes
+  for (const H of LV.herds) {
+    if (Math.abs(H.z - p.z) > 30) continue;
+    const s = segAt(H.z), hw = s ? s.w / 2 : 2.5;
+    H.t += dt; const ph = (H.t + H.off) % H.period;
+    H.warn = ph > H.period - 1.0;
+    if (H.warn && Math.random() < 0.5) particles.push({ x: H.side * (hw + 0.5), y: H.base + rand(0, 0.6), z: H.z + rand(-0.4, 0.4), vx: -H.side * rand(1, 3), vy: rand(0.5, 1.5), vz: 0, life: 0.6, max: 0.6, col: LV.th.bg === 'snow' ? '#ffffff' : '#d8c8a0', g: 3 });
+    if (H.last != null && ph < H.last) { for (let k = 0; k < 3; k++) H.animals.push({ x: H.side * (hw + 2 + k * 1.4), z: H.z + rand(-0.15, 0.15), vx: -H.side * 6.5, t: Math.random() }); if (Math.abs(H.z - p.z) < 12) { SFX.thud(); shake(1.5); } }
+    H.last = ph;
+    for (const a of H.animals) {
+      a.x += a.vx * dt; a.t += dt;
+      if (p.faint <= 0 && Math.abs(a.z - p.z) < 0.55 && Math.abs(a.x - p.x) < 0.6 && p.y < H.base + 0.85) {
+        if (p.superInv > 0) { a.dead = true; puff3(a.x, H.base + 0.5, a.z, 10, '#ffffff', 3, 0.4); } else hurtPlayer(a.x, a.z);
+      }
+    }
+    H.animals = H.animals.filter(a => !a.dead && Math.abs(a.x) < hw + 7);
+  }
+  // icicles
+  for (const ic of LV.icicles) {
+    if (ic.st === 'gone') continue;
+    if (ic.st === 'hang') { const dz = (ic.z - p.z) * (LV.reverse ? -1 : 1); if (dz > -0.5 && dz < 2.6 && Math.abs(ic.x - p.x) < 2.5) { ic.st = 'shake'; ic.t = 0.55; AU.tone(1800, 0.2, 'square', 0.02, 1200); } }
+    else if (ic.st === 'shake') { ic.t -= dt; if (ic.t <= 0) { ic.st = 'fall'; ic.vy = 0; } }
+    else if (ic.st === 'fall') {
+      ic.vy -= 30 * dt; ic.y += ic.vy * dt;
+      if (ic.y <= ic.base) { ic.st = 'gone'; SFX.clink(); puff3(ic.x, ic.base + 0.2, ic.z, 14, '#c8f0ff', 3, 0.5); if (p.faint <= 0 && Math.hypot(p.x - ic.x, p.z - ic.z) < 0.65 && p.y < ic.base + 1) hurtPlayer(ic.x, ic.z - 0.5); }
+    }
+  }
+  LV.icicles = LV.icicles.filter(ic => ic.st !== 'gone' || ic.keep);
+  // bonus totems
+  for (const T of LV.totems) if (!T.used && p.faint <= 0 && Math.hypot(T.x - p.x, T.z - p.z) < 0.7 && Math.abs(p.y - T.y) < 1) enterBonus(T);
+}
+
+// ---------------------------------------------------------------- enemies
+function updateExtEnemy(e, dt) {
+  const p = P, dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz);
+  const s = segAt(e.z), hw = s ? s.w / 2 - 0.4 : 1.6;
+  if (e.type === 'shieldbug') { updateShieldbug(e, dt); return true; }
+  if (e.type === 'penguin') {
+    e.cd -= dt;
+    if (e.mode === 'slide') {
+      const nz = e.z + e.vz * dt, ns = segAt(nz);
+      if (!ns || ns.type === 'pit' || Math.abs(ns.h - e.y) > 0.3) { e.mode = 'walk'; e.cd = 1.2; }
+      else { e.z = nz; e.x = clamp(e.x + e.vx * dt, -hw, hw); }
+      if (e.cd <= 0) { e.mode = 'walk'; e.cd = 1.3; }
+      if (Math.random() < 0.3) particles.push({ x: e.x, y: e.y + 0.05, z: e.z, vx: rand(-1, 1), vy: 1, vz: 0, life: 0.3, max: 0.3, col: '#ffffff', g: 6 });
+    } else {
+      e.x += e.dir * 0.6 * dt; if (e.x > hw) { e.x = hw; e.dir = -1; } if (e.x < -hw) { e.x = -hw; e.dir = 1; }
+      if (d < 6.5 && e.cd <= 0) { e.mode = 'slide'; e.cd = 1.4; const l = d || 1; e.vz = dz / l * 4.4; e.vx = dx / l * 4.4; e.dir = dx > 0 ? 1 : -1; AU.tone(500, 0.15, 'square', 0.03, 900); }
+    }
+    e.y = s && s.type !== 'pit' ? s.h : e.y; return true;
+  }
+  if (e.type === 'snowman') {
+    e.dir = dx > 0 ? 1 : -1; if (e.spitT > 0) e.spitT -= dt; e.cd -= dt;
+    const fwd = LV.reverse ? dz > 1.5 : dz < -1.5;
+    if (e.cd <= 0 && fwd && d < 10) {
+      e.cd = 2.3; e.spitT = 0.4; SFX.pounce();
+      const T_ = 1.0, sy = e.y + 1.1;
+      LV.shots.push({ type: 'snow', x: e.x, y: sy, z: e.z, vx: (p.x - e.x) / T_, vz: (p.z - e.z) / T_, vy: ((p.y + 0.4 - sy) + 0.5 * 16 * T_ * T_) / T_, life: 3 });
+    }
+    return true;
+  }
+  return false;
+}
+function drawExtEnemy(e) {
+  const faceR = (e.dir > 0) === (REV > 0), flash = e.hurtT > 0 && Math.floor(e.hurtT * 30) % 2 === 0;
+  let s, H;
+  if (e.type === 'shieldbug') { s = SPR.shieldbug[Math.floor(e.t * 6) % 2]; H = 0.55; }
+  else if (e.type === 'penguin') { s = SPR.penguin[e.mode === 'slide' ? 1 : 0]; H = e.mode === 'slide' ? 0.5 : 0.75; }
+  else if (e.type === 'snowman') { s = SPR.snowman[e.spitT > 0 ? 1 : 0]; H = 1.3; }
+  else return false;
+  shadow(e.x, e.z, e.y, e.r * 0.9);
+  billboard(faceR ? s.r : s.l, e.x, e.y, e.z, H, flash ? 0.35 : 1);
+  return true;
+}
+
+// ---------------------------------------------------------------- yeti boss
+function updateYeti(B, dt) {
+  if (B.hurtT > 0) B.hurtT -= dt;
+  B.st -= dt;
+  const p = P, dx = p.x - B.x, dz = p.z - B.z, d = Math.hypot(dx, dz), phase = B.hp > 6 ? 1 : B.hp > 3 ? 2 : 3;
+  const hw = 4.2;
+  switch (B.state) {
+    case 'sleep': if (p.z > 6) { B.state = 'intro'; B.st = 1.6; SFX.roar(); shake(6); toast = { text: 'FROSTFANG YETI', sub: 'Dodge its charge. When it slips and gets dizzy, spin it!', t: 3 }; } break;
+    case 'intro': shake(0.6); if (B.st <= 0) { B.state = 'pound'; B.st = 0.9; B.vy = 7; } break;
+    case 'pound':
+      B.vy -= 18 * dt; B.y = Math.max(B.base, B.y + B.vy * dt);
+      if (B.y <= B.base && B.vy < 0) {
+        B.vy = 0; SFX.thud(); SFX.roar(); shake(7); puff3(B.x, B.y, B.z, 20, '#ffffff', 4, 0.7);
+        const n = 3 + phase;
+        for (let i = 0; i < n; i++) { const x = i === 0 ? p.x : clamp(p.x + rand(-3, 3), -hw, hw), z = i === 0 ? p.z : clamp(p.z + rand(-3, 3), 3, 22); LV.icicles.push({ x, z, base: B.base, y: B.base + 5, st: 'shake', t: 0.9 + i * 0.12, vy: 0 }); }
+        B.state = 'throw'; B.throws = phase; B.st = 1.0;
+      }
+      break;
+    case 'throw':
+      if (B.st <= 0) {
+        if (B.throws > 0) { B.throws--; B.st = 0.7; const T_ = 1.0, sy = B.y + 2.6; LV.shots.push({ type: 'rock', snow: true, x: B.x, y: sy, z: B.z - 0.5, vx: (p.x - B.x) / T_, vz: (p.z - B.z + 0.5) / T_, vy: ((p.y - sy) + 0.5 * 20 * T_ * T_) / T_, life: 3, tx: p.x, tz: p.z }); SFX.boom(); }
+        else { B.state = 'windup'; B.st = 0.9; B.tx = p.x; B.tz = p.z; SFX.roar(); }
+      }
+      break;
+    case 'windup': B.tx = lerp(B.tx, p.x, dt * 3); B.tz = lerp(B.tz, p.z, dt * 3); shake(0.8); if (B.st <= 0) { const l = Math.hypot(B.tx - B.x, B.tz - B.z) || 1, sp = 8 + phase; B.vx = (B.tx - B.x) / l * sp; B.vz = (B.tz - B.z) / l * sp; B.left = l + 2.2; B.state = 'charge'; } break;
+    case 'charge': {
+      const st = Math.hypot(B.vx, B.vz) * dt; B.x += B.vx * dt; B.z += B.vz * dt; B.left -= st;
+      if (Math.random() < 0.6) puff3(B.x, B.y + 0.1, B.z, 2, '#ffffff', 2, 0.4);
+      if (Math.random() < dt * 8) { SFX.thud(); shake(1.2); }
+      if (B.left <= 0 || Math.abs(B.x) >= hw || B.z <= 4.5 || B.z >= 22.5) { B.state = 'stun'; B.stunHits = 0; B.st = phase === 3 ? 1.9 : 2.4; SFX.thud(); shake(5); puff3(B.x, B.y + 0.5, B.z, 24, '#ffffff', 4, 0.7); toast = null; }
+      break;
+    }
+    case 'stun': if (B.st <= 0) { B.state = 'pound'; B.st = 0.9; B.vy = 7; } break;
+    case 'dying':
+      if (Math.random() < 0.3) puff3(B.x + rand(-1, 1), B.y + rand(0, 2.4), B.z, 5, '#ffffff', 3, 0.8); shake(2);
+      if (B.st <= 0) {
+        B.state = 'dead'; SFX.win(); shake(8); puff3(B.x, B.y + 1.2, B.z, 50, '#ffffff', 6, 1.2); puff3(B.x, B.y + 1.2, B.z, 26, '#8ad0f4', 5, 1.4, 4);
+        for (let i = 0; i < 14; i++) LV.items.push({ type: 'gem', x: clamp(B.x + rand(-2.5, 2.5), -4, 4), z: clamp(B.z + rand(-3, 3), 3, 21), y: B.base + 0.45, vy: rand(4, 8), popping: true });
+        LV.items.push({ type: 'heart', x: B.x, z: B.z, y: B.base + 0.45, vy: 7, popping: true });
+        toast = { text: (curReg.relic || 'Relic').toUpperCase(), sub: 'recovered! The peak is yours.', t: 3.5 };
+      }
+      break;
+  }
+  B.x = clamp(B.x, -hw, hw); B.z = clamp(B.z, 4.5, 22.5);
+  if (B.state === 'dead' || B.state === 'sleep') return;
+  const attacking = p.spinT > 0 || p.dashT > 0 || p.dive;
+  if (attacking && !p.hitSet.has(B) && d < 1.75 && p.y < B.y + 2.4) {
+    p.hitSet.add(B);
+    if (B.state === 'stun' && B.hurtT <= 0) {
+      B.hp--; B.hurtT = 0.45; B.stunHits++; SFX.hit(); shake(3); puff3(B.x, B.y + 1, B.z - 0.5, 12, '#8ad0f4', 3, 0.6);
+      if (B.hp <= 0) { B.state = 'dying'; B.st = 2.2; SFX.roar(); LV.waves = []; LV.shots = []; LV.icicles = []; }
+      else if (B.hp === 6 || B.hp === 3 || B.stunHits >= 2) { B.state = 'pound'; B.st = 0.9; B.vy = 7; SFX.roar(); }
+    } else if (B.state !== 'dying') { SFX.clink(); puff3(B.x, B.y + 1, B.z - 0.6, 4, '#ffffff', 2, 0.25); }
+    if (p.dive) { p.dive = false; p.vy = 9; } else if (p.dashT > 0) { p.dashT = 0; p.vx = -p.dashDX * 4; p.vz = -p.dashDZ * 4; }
+  }
+  if (p.faint <= 0 && B.state !== 'stun' && B.state !== 'dying' && d < (B.state === 'charge' ? 1.5 : 1.25) && p.y < B.y + 2.4 && !(attacking && B.state !== 'charge')) hurtPlayer(B.x, B.z);
+}
+function drawYeti(B) {
+  shadow(B.x, B.z, B.y, 1.2);
+  if (B.state === 'windup') { const tp = proj(B.tx, B.base + 0.02, B.tz); if (tp) { bx.strokeStyle = Math.floor(gameT * 10) % 2 ? '#ff5a3a' : '#ffd23a'; bx.lineWidth = 1; bx.beginPath(); bx.ellipse(tp.x, tp.y, 0.9 * tp.s, 0.3 * tp.s, 0, 0, 7); bx.stroke(); } }
+  const img = B.state === 'stun' ? SPR.yeti.s : B.state === 'throw' || B.state === 'pound' || B.state === 'intro' ? SPR.yeti.t : B.state === 'charge' || B.state === 'windup' ? SPR.yeti.c : SPR.yeti.n;
+  const flash = B.hurtT > 0 && Math.floor(B.hurtT * 30) % 2 === 0;
+  const pp = billboard(img, B.x + (B.state === 'dying' || B.state === 'windup' ? rand(-0.06, 0.06) : 0), B.y, B.z, 3.0, flash ? 0.5 : 1);
+  if (pp && B.state === 'stun') for (let i = 0; i < 3; i++) { const a = gameT * 4 + i * 2.1, q = proj(B.x + Math.cos(a) * 0.9, B.y + 3.1, B.z + Math.sin(a) * 0.4); if (q) { bx.fillStyle = '#ffe14a'; const w = Math.max(2, Math.round(0.15 * q.s)); bx.fillRect(Math.round(q.x), Math.round(q.y), w, w); } }
+}
+
+// ---------------------------------------------------------------- drawing extras
+function drawExtObjects(add) {
+  const th = LV.th;
+  for (const l of LV.logs) add(l.z, () => { const s = segAt(l.z), hw = s ? s.w / 2 : 2.3; drawBox(-hw, hw, l.base, l.base + 0.42, l.z - 0.2, l.z + 0.2, '#b07a3a', '#5a3a1a', SPR.logTex); });
+  for (const d of LV.drifts) add(d.z, () => drawBox(d.x - d.len / 2, d.x + d.len / 2, d.base - 0.05, d.base + 0.3, d.z - 0.2, d.z + 0.2, '#b07a3a', '#5a3a1a', SPR.logTex));
+  for (const H of LV.herds) for (const a of H.animals) add(a.z, () => { shadow(a.x, a.z, H.base, 0.4); const f = SPR.goat[Math.floor(a.t * 10) % 2]; const right = (a.vx > 0) === (REV > 0); billboard(right ? f.r : f.l, a.x, H.base + Math.abs(Math.sin(a.t * 12)) * 0.08, a.z, 0.95); });
+  for (const ic of LV.icicles) add(ic.z, () => {
+    if (ic.st !== 'hang') { const q = proj(ic.x, ic.base + 0.02, ic.z); if (q) { const k = ic.st === 'fall' ? 1 : 1 - ic.t / 0.9; bx.fillStyle = 'rgba(20,30,60,' + (0.3 + 0.4 * clamp(k, 0, 1)) + ')'; bx.beginPath(); bx.ellipse(q.x, q.y, 0.45 * q.s, 0.15 * q.s, 0, 0, 7); bx.fill(); } }
+    billboard(SPR.icicle, ic.x + (ic.st === 'shake' ? rand(-0.05, 0.05) : 0), ic.y, ic.z, 0.9);
+  });
+  for (const T of LV.totems) if (!T.used) add(T.z, () => { const pp = billboard(SPR.bonusTotem, T.x, T.y, T.z, 1.4); const q = proj(T.x, T.y + 1.9 + Math.sin(gameT * 3) * 0.1, T.z); if (q && pp) pending.push(['?', q.x * 2, q.y * 2, Math.floor(gameT * 4) % 2 ? '#ffd23a' : '#c87aff']); if (Math.random() < 0.2) particles.push({ x: T.x + rand(-0.4, 0.4), y: T.y + rand(0.2, 1.4), z: T.z, vx: 0, vy: 0.8, vz: 0, life: 0.6, max: 0.6, col: '#c87aff', g: 0 }); });
+}
+function drawSnowball(C) {
+  const s = segAt(C.z), base = s && s.type !== 'pit' ? s.h : 0, R = 2.4;
+  const c = proj(0, base + R, C.z); if (!c) return;
+  const r = R * c.s;
+  bx.fillStyle = INK; bx.beginPath(); bx.arc(c.x, c.y, r + 2, 0, 7); bx.fill();
+  bx.fillStyle = '#c8d8f0'; bx.beginPath(); bx.arc(c.x, c.y, r, 0, 7); bx.fill();
+  bx.fillStyle = '#ffffff'; bx.beginPath(); bx.arc(c.x - r * 0.12, c.y - r * 0.12, r * 0.85, 0, 7); bx.fill();
+  for (let i = 0; i < 9; i++) { const a = i * 0.7 - gameT * 3, rr = r * (0.35 + (i % 3) * 0.18); const x = c.x + Math.cos(a) * rr, y = c.y + Math.sin(a) * rr * 0.9; bx.fillStyle = i % 3 ? '#a8bcd8' : '#6a5a4a'; bx.fillRect(Math.round(x), Math.round(y), Math.max(2, Math.round(r * 0.08)), Math.max(2, Math.round(r * 0.08))); }
+}
+function drawRide(img) {
+  const p = P; let pp;
+  if (LV.ride === 'hog') {
+    shadow(p.x, p.z, p.y, 0.6);
+    pp = billboard(img, p.x, p.y + 0.42, p.z + 0.05, 1.0);
+    billboard(SPR.hogBack[Math.floor(p.run * 1.5) % 2], p.x, p.y + (p.onGround ? Math.abs(Math.sin(p.run * 2)) * 0.05 : 0), p.z, 0.85);
+  } else if (LV.ride === 'raft') {
+    const bob = Math.sin(gameT * 4) * 0.04;
+    drawBox(p.x - 0.6, p.x + 0.6, p.y - 0.05 + bob, p.y + 0.2 + bob, p.z - 0.75, p.z + 0.75, '#c08a4a', '#6a3a18', SPR.raftTex);
+    pp = billboard(img, p.x, p.y + 0.2 + bob, p.z + 0.1, 1.1);
+  } else if (LV.ride === 'sled') {
+    shadow(p.x, p.z, p.y, 0.5);
+    drawBox(p.x - 0.45, p.x + 0.45, p.y + 0.06, p.y + 0.3, p.z - 0.7, p.z + 0.6, '#ff7a6a', '#8a1a1a', SPR.sledTex);
+    pp = billboard(img, p.x, p.y + 0.28, p.z + 0.1, 1.05);
+  } else {
+    shadow(p.x, p.z, p.y, 0.6);
+    pp = billboard(img, p.x, p.y + 0.15, p.z + 0.05, 1.1);
+    drawBox(p.x - 0.5, p.x + 0.5, p.y + 0.05, p.y + 0.62, p.z - 0.45, p.z + 0.55, '#b8804a', '#5a3a20', SPR.cartTex);
+  }
+  return pp;
+}
+
+// =====================================================================
+//  SIDE-VIEW BONUS ROUNDS
+// =====================================================================
+let BN = null;
+const BT = 16, BG2 = 1100, BJUMP = 400, BRUN = 125, BY0 = BH - 13 * BT;
+function enterBonus(T) {
+  T.used = true;
+  const rows = BONUS[LV.def.bonusStage || 'A'];
+  const W = rows[0].length;
+  BN = { rows, W, crates: [], gems: [], exit: null, t: 0, gems0: 0, got: 0, broke: 0, total: 0, done: null, doneT: 0, ret: { x: T.x, z: T.z + 0.9 }, th: LV.th, camX: 0 };
+  for (let y = 0; y < rows.length; y++) for (let x = 0; x < W; x++) {
+    const ch = rows[y][x];
+    if ('cqbni'.includes(ch)) { BN.crates.push({ x: x * BT, y: y * BT, kind: ch, vy: 0, bounces: 0, broken: false }); if (ch !== 'i' && ch !== 'n') BN.total++; }
+    else if (ch === 'g') BN.gems.push({ x: x * BT + 8, y: y * BT + 8, taken: false });
+    else if (ch === 'S') BN.start = { x: x * BT + 8, y: (y + 1) * BT };
+    else if (ch === 'E') BN.exit = { x: x * BT + 8, y: (y + 1) * BT };
+  }
+  BN.p = { x: BN.start.x, y: BN.start.y, vx: 0, vy: 0, onGround: true, dir: 1, spinT: 0, t: 0, run: 0 };
+  state = 'bonus'; stateT = 0; SFX.idol(); SFX.win();
+}
+const bTile = (cx, cy) => { if (cy < 0 || cx < 0 || cx >= BN.W) return '.'; if (cy >= BN.rows.length) return '.'; const ch = BN.rows[cy][cx]; return ch === '#' || ch === '=' ? ch : '.'; };
+function bCrateHit(c, how) {
+  if (c.broken) return;
+  if (c.kind === 'i') { SFX.clink(); return; }
+  if (c.kind === 'n') { c.broken = true; SFX.boom(); puff2(c.x + 8, c.y + 8, 30, '#2fd07a'); bonusEnd(false); return; }
+  if (c.kind === 'b' && how === 'stomp') { c.bounces++; BN.got++; SFX.gem(); if (c.bounces < 5) return; }
+  c.broken = true; BN.broke++; SFX.hit();
+  const g = c.kind === 'q' ? 5 : c.kind === 'b' ? 1 : 1; BN.got += g; puff2(c.x + 8, c.y + 8, 12, '#e8a050');
+}
+function puff2(x, y, n, col) { for (let i = 0; i < n; i++) BN.parts = (BN.parts || []).concat([{ x, y, vx: rand(-80, 80), vy: rand(-160, 20), life: rand(0.3, 0.6), col }]); }
+function bonusEnd(win) { if (BN.done) return; BN.done = win ? 'win' : 'fail'; BN.doneT = 1.6; if (win) { SFX.win(); BN.got += 10; } else SFX.hurt(); }
+function updateBonus(dt) {
+  const B = BN, p = B.p; B.t += dt;
+  for (const q of B.parts || []) { q.vy += 500 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
+  if (B.parts) B.parts = B.parts.filter(q => q.life > 0);
+  if (B.done) { B.doneT -= dt; if (B.doneT <= 0) leaveBonus(); return; }
+  // crates settle
+  for (const c of B.crates) {
+    if (c.broken) continue;
+    let floor = 1e9; const cx = Math.floor((c.x + 8) / BT);
+    for (let ty = Math.floor(c.y / BT) + 1; ty < B.rows.length; ty++) if (bTile(cx, ty) !== '.') { floor = ty * BT; break; }
+    for (const o of B.crates) if (o !== c && !o.broken && Math.abs(o.x - c.x) < 4 && o.y >= c.y + 8) floor = Math.min(floor, o.y);
+    if (c.y + BT < floor - 0.5) { c.vy += BG2 * dt; c.y = Math.min(c.y + c.vy * dt, floor - BT); if (c.y >= floor - BT) c.vy = 0; } else c.vy = 0;
+  }
+  const ix = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  if (ix) p.dir = ix;
+  p.vx = approach(p.vx, ix * BRUN, (p.onGround ? 900 : 600) * dt);
+  if (pressed.jump && p.onGround) { p.vy = -BJUMP; p.onGround = false; SFX.jump(); }
+  if (!keys.jump && p.vy < -150) p.vy += BG2 * 1.2 * dt;
+  if (pressed.spin && p.spinT <= 0) { p.spinT = 0.35; SFX.pounce(); for (const c of B.crates) if (!c.broken && Math.abs(c.x + 8 - p.x) < 24 && c.y < p.y && c.y + BT > p.y - 24) bCrateHit(c, 'spin'); }
+  if (p.spinT > 0) p.spinT -= dt;
+  p.vy = Math.min(p.vy + BG2 * dt, 700);
+  const solids = () => { const out = []; for (const c of B.crates) if (!c.broken) out.push({ x0: c.x, x1: c.x + BT, y0: c.y, y1: c.y + BT, c }); return out; };
+  // x
+  let nx = p.x + p.vx * dt;
+  const hit = (x, y0, y1) => { for (let ty = Math.floor(y0 / BT); ty <= Math.floor((y1 - 0.01) / BT); ty++) if (bTile(Math.floor(x / BT), ty) === '#') return true; return false; };
+  if (p.vx > 0 && (hit(nx + 6, p.y - 24, p.y))) { nx = Math.floor((nx + 6) / BT) * BT - 6.01; p.vx = 0; }
+  if (p.vx < 0 && (hit(nx - 6, p.y - 24, p.y))) { nx = (Math.floor((nx - 6) / BT) + 1) * BT + 6.01; p.vx = 0; }
+  for (const s of solids()) if (p.y > s.y0 + 1 && p.y - 24 < s.y1 && nx + 6 > s.x0 && nx - 6 < s.x1) { if (s.c.kind === 'n') { bCrateHit(s.c); return; } nx = p.x < s.x0 ? s.x0 - 6.01 : s.x1 + 6.01; p.vx = 0; }
+  p.x = clamp(nx, 6, B.W * BT - 6);
+  // y
+  const oy = p.y; let ny = p.y + p.vy * dt; p.onGround = false;
+  if (p.vy >= 0) {
+    for (let tx = Math.floor((p.x - 5) / BT); tx <= Math.floor((p.x + 5) / BT); tx++) for (let ty = Math.floor(oy / BT); ty <= Math.floor(ny / BT); ty++) { const t = bTile(tx, ty); if (t !== '.' && oy <= ty * BT + 0.5 && ny >= ty * BT) { ny = Math.min(ny, ty * BT); p.onGround = true; } }
+    for (const s of solids()) if (p.x + 5 > s.x0 && p.x - 5 < s.x1 && oy <= s.y0 + 0.5 && ny >= s.y0) {
+      const c = s.c;
+      if (c.kind === 'n') { bCrateHit(c); return; }
+      if (c.kind === 'i') { ny = Math.min(ny, s.y0); p.onGround = true; }
+      else { ny = s.y0; bCrateHit(c, 'stomp'); p.vy = c.kind === 'b' ? -560 : keys.jump ? -420 : -300; p.onGround = false; SFX.stomp(); p.y = ny; break; }
+    }
+    if (p.onGround) { p.vy = 0; }
+  } else {
+    for (let tx = Math.floor((p.x - 5) / BT); tx <= Math.floor((p.x + 5) / BT); tx++) { const ty = Math.floor((ny - 24) / BT); if (bTile(tx, ty) === '#') { ny = (ty + 1) * BT + 24; p.vy = 0; } }
+    for (const s of solids()) if (p.x + 5 > s.x0 && p.x - 5 < s.x1 && oy - 24 >= s.y1 - 0.5 && ny - 24 <= s.y1) { ny = s.y1 + 24; p.vy = 40; bCrateHit(s.c, 'head'); break; }
+  }
+  if (p.vy !== 0 || !p.onGround) p.y = ny; else p.y = ny;
+  if (Math.abs(p.vx) > 5 && p.onGround) p.run += dt * 10;
+  p.t += dt;
+  for (const g of B.gems) if (!g.taken && Math.abs(g.x - p.x) < 11 && Math.abs(g.y - (p.y - 12)) < 16) { g.taken = true; B.got++; SFX.gem(); }
+  if (B.exit && Math.abs(B.exit.x - p.x) < 12 && Math.abs(B.exit.y - p.y) < 20) bonusEnd(true);
+  if (p.y > B.rows.length * BT + 40) bonusEnd(false);
+  B.camX = clamp(p.x - BW * 0.4, 0, B.W * BT - BW);
+}
+function leaveBonus() {
+  const win = BN.done === 'win';
+  state = 'level'; stateT = 0.5;
+  P.x = clamp(BN.ret.x * 0.3, -1, 1); P.z = BN.ret.z; const s = segAt(P.z); P.y = s ? s.h : P.y; P.vx = P.vy = P.vz = 0; P.onGround = true; P.inv = 1;
+  if (win) { P.gems += BN.got; toast = { text: 'BONUS CLEAR!', sub: '+' + BN.got + ' gems' + (BN.broke >= BN.total ? ' and every bonus crate!' : ''), t: 2.4 }; if (BN.broke >= BN.total && P.mask < 2) P.mask++; }
+  else toast = { text: 'BONUS LOST', sub: 'Better luck next time!', t: 2 };
+  updateCamera(1);
+  BN = null;
+}
+function drawBonus() {
+  const B = BN, th = B.th, p = B.p, cx = Math.round(B.camX);
+  const sky = th.sky || ['#3d2a6b', '#ffd27a'];
+  sky.forEach((c, i) => { bx.fillStyle = c; bx.fillRect(0, Math.floor(i * BH / sky.length * 0.8), BW, BH); });
+  // far hills
+  bx.fillStyle = th.far || '#5a3a7a';
+  for (let i = -1; i < 8; i++) { const x = i * 90 - (cx * 0.3) % 90; bx.beginPath(); bx.moveTo(x - 60, BH); bx.lineTo(x + 20, 120); bx.lineTo(x + 100, BH); bx.fill(); }
+  const ground = th.path || '#c08a4a', top = th.edge || '#5fbf3a', dark = th.wall2 || '#246e2e';
+  for (let y = 0; y < B.rows.length; y++) for (let x = Math.floor(cx / BT); x <= Math.floor((cx + BW) / BT) && x < B.W; x++) {
+    const ch = B.rows[y][x], X = x * BT - cx, Y = BY0 + y * BT;
+    if (ch === '#') { bx.fillStyle = (x + y) % 2 ? ground : mix(ground, '#000000', 0.08); bx.fillRect(X, Y, BT, BT); if (bTile(x, y - 1) !== '#') { bx.fillStyle = top; bx.fillRect(X, Y, BT, 4); bx.fillStyle = INK; bx.fillRect(X, Y, BT, 1); } bx.fillStyle = mix(ground, '#000000', 0.25); bx.fillRect(X + 3, Y + 8, 3, 2); }
+    else if (ch === '=') { bx.fillStyle = INK; bx.fillRect(X, Y, BT, 6); bx.fillStyle = '#b07a3a'; bx.fillRect(X, Y + 1, BT, 4); bx.fillStyle = '#d8a868'; bx.fillRect(X, Y + 1, BT, 1); bx.fillStyle = dark; bx.fillRect(X + 6, Y + 6, 3, 6); }
+  }
+  for (const c of B.crates) if (!c.broken) { const X = Math.round(c.x - cx), Y = Math.round(BY0 + c.y); const k = c.kind === 'c' ? 'crate' : c.kind === 'q' ? 'q' : c.kind === 'b' ? 'bounce' : c.kind === 'n' ? 'nitro' : 'iron'; const tex = SPR.crateTex[k]; if (tex) bx.drawImage(tex, X, Y, BT, BT); else { bx.fillStyle = '#e8a050'; bx.fillRect(X, Y, BT, BT); } }
+  for (const g of B.gems) if (!g.taken) { const f = SPR.gem[Math.floor(B.t * 6 + g.x) % 4].r; bx.drawImage(f, Math.round(g.x - cx - f.width / 2), Math.round(BY0 + g.y - f.height / 2 + Math.sin(B.t * 4 + g.x) * 1.5)); }
+  if (B.exit) { const T = SPR.totem[1]; bx.drawImage(T, Math.round(B.exit.x - cx - T.width), Math.round(BY0 + B.exit.y - T.height * 2), T.width * 2, T.height * 2); }
+  // Tuck
+  const S = SPR.tuck; let f;
+  if (p.spinT > 0) f = [S.idle[0], S.dash[0]][Math.floor(p.spinT * 20) % 2];
+  else if (!p.onGround) f = p.vy < 0 ? S.jump[0] : S.fall[0];
+  else if (Math.abs(p.vx) > 5) f = S.run[Math.floor(p.run) % 4];
+  else f = S.idle[Math.floor(p.t * 2) % 2];
+  const img = (p.spinT > 0 ? Math.floor(p.spinT * 20) % 2 === 0 : p.dir > 0) ? f.r : f.l;
+  bx.drawImage(img, Math.round(p.x - cx - f.ax), Math.round(BY0 + p.y - f.ay));
+  for (const q of B.parts || []) { bx.fillStyle = q.col; bx.fillRect(Math.round(q.x - cx), Math.round(BY0 + q.y), 2, 2); }
+}
+function drawBonusUI() {
+  const B = BN;
+  panel(8, 8, 380, 50, '#2a1a40', '#c87aff');
+  ui('BONUS ROUND', 24, 33, 12, '#ffd23a');
+  icon(SPR.gem[0].r, 200, 20, 2); ui('' + B.got, 222, 36, 12, '#ffffff');
+  icon(SPR.crateTex.crate, 276, 20, 1.6); ui(B.broke + '/' + B.total, 306, 36, 10, B.broke >= B.total ? '#ffd23a' : '#ffffff');
+  if (stateT < 3 && !B.done) ui('REACH THE TOTEM! FALLING OFF LOSES THE PRIZE.', VW / 2, VH - 30, 10, '#ffffff', 'center');
+  if (B.done) { panel(VW / 2 - 200, VH / 2 - 40, 400, 80, '#2a1a40', B.done === 'win' ? '#ffd23a' : '#ff5a5a'); ui(B.done === 'win' ? 'BONUS CLEAR!' : 'BONUS LOST!', VW / 2, VH / 2, 20, B.done === 'win' ? '#ffd23a' : '#ff8a8a', 'center'); }
+}
+
+// =====================================================================
+//  #4 COLLECTING: T-U-C-K letters, colored gems, gem vaults, museum
+//  #5 HAZARDS: falling boulders, rolling logs, swinging blades, geysers, shield beetles
+// =====================================================================
+const CG = { red: ['#ff5a6a', '#b02a3a', '#ffc0c8'], blue: ['#4a9aff', '#1a4ab0', '#c0e0ff'], green: ['#4ff07a', '#1a9a40', '#c8ffd8'] };
+function buildExt2Sprites() {
+  const S2 = (rows, pal) => { const r = strSprite(rows, pal, INK); return { r, l: flipC(r) }; };
+  const box = (draw) => { const c = mkCanvas(16, 16); const g = c.getContext('2d'); draw((x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); }); return c; };
+  SPR.cgem = {}; SPR.vault = {};
+  for (const k in CG) {
+    const [a, d, l] = CG[k];
+    SPR.cgem[k] = strSprite(['...ll...', '..laal..', '.laaaad.', 'laaaaadd', 'daaaaddd', '.dadddd.', '..dddd..', '...dd...'], { l, a, d }, INK);
+    SPR.crateTex['cr_' + k] = box(R => { R(0, 0, 16, 16, d); R(1, 1, 14, 14, a); R(1, 1, 14, 3, l); R(3, 6, 3, 6, l); R(9, 9, 4, 3, d); R(10, 4, 2, 2, '#ffffff'); });
+    SPR.crateTop['cr_' + k] = l; SPR.crateSide['cr_' + k] = d;
+    SPR.vault[k] = strSprite(['.yyyyyyyyyy.', 'yYYYYYYYYYYy', 'yYaaaaaaaaYy', 'yyyyyyyyyyyy', 'ybbbbkkbbbby', 'ybbbbkkbbbby', 'ybbbbbbbbbby', 'yyyyyyyyyyyy'], { y: '#ffd23a', Y: '#fff0a0', a, b: '#8a5a2a', k: INK }, INK);
+  }
+  const sb = { s: '#a8b0c8', S: '#e8ecf8', d: '#5a6278', k: INK, e: '#ff4a4a', l: '#2a2040' };
+  SPR.shieldbug = [
+    S2(['....ssss....', '..sSSssss...', '.sSssdssssk.', '.ssssdsssek.', '.sdssdssskk.', '..dddddddk..', '..l..l..l...', '.l..l..l....'], sb),
+    S2(['....ssss....', '..sSSssss...', '.sSssdssssk.', '.ssssdsssek.', '.sdssdssskk.', '..dddddddk..', '.l..l..l....', '..l..l..l...'], sb)
+  ];
+  SPR.blade = strSprite(['.....ww.....', '...wwssww...', '.wwssssssww.', 'wsssSSSSsssw', 'wssSkkkkSssw', '.wSkk..kkSw.'], { w: '#ffffff', s: '#c8d0e0', S: '#8a94b0', k: '#5a6278' }, INK);
+  SPR.letter = {};
+  const font = { T: ['#####', '..#..', '..#..', '..#..', '..#..'], U: ['#...#', '#...#', '#...#', '#...#', '.###.'], C: ['.####', '#....', '#....', '#....', '.####'], K: ['#..#.', '#.#..', '##...', '#.#..', '#..#.'] };
+  for (const ch in font) {
+    const rows = ['.oooooooo.', 'oyyyyyyyyo'].concat(font[ch].map(r => 'oy' + r.replace(/#/g, 'k').replace(/\./g, 'y') + 'yyo'), ['oyyyyyyyyo', '.oooooooo.']);
+    SPR.letter[ch] = strSprite(rows, { o: '#c87a1a', y: '#ffd23a', k: '#7a2a8a' }, INK);
+  }
+  SPR.bossRelic = {
+    jungle: strSprite(['.gg..gg.', 'gGgggggg', 'gGgggggd', 'gggggggd', '.gggggd.', '..gggd..', '...gd...'], { g: '#4ff07a', G: '#c8ffd8', d: '#1a9a40' }, INK),
+    desert: strSprite(['..y..y..', '...yy...', '.yyyyyy.', 'yYyyyyyy', 'yyyyyyyy', 'yYyyyyyd', '.yyyydd.', '..y..y..'], { y: '#ffd23a', Y: '#fff0a0', d: '#b8860b' }, INK),
+    frost: strSprite(['b..b..b.', 'bb.bb.bb', 'bWbbbbWb', 'bbbbbbbb', 'bwbbwbbw', 'bbbbbbbb'], { b: '#8ad0f4', W: '#ffffff', w: '#ff5a6a' }, INK)
+  };
+}
+
+// ---------------------------------------------------------------- object hooks
+function extBuildObj2(L, o, base, rec) {
+  switch (o.type) {
+    case 'boulder': L.boulders.push({ x: o.x, z: o.z, base, phase: o.phase || 0, period: o.period || 3.2, hit: false }); return true;
+    case 'roller': L.rollers.push({ z0: o.z, z1: o.z - (o.len || 8), base, period: o.period || 2.6, t: 0, logs: [] }); return true;
+    case 'blade': L.blades.push({ z: o.z, base, phase: o.phase || 0 }); return true;
+    case 'geyser': L.geysers.push({ x: o.x, z: o.z, base, phase: o.phase || 0, period: o.period || 3 }); return true;
+    case 'cgem': L.items.push({ type: 'cgem', color: o.color, x: o.x, z: o.z, y: base + 0.45 + (o.y || 0), ghost: !!(save.cgems && save.cgems[o.color]) }); return true;
+    case 'vault': L.items.push({ type: 'vault', color: o.color, x: o.x, z: o.z, y: base + 0.45 + (o.y || 0), ghost: !!(rec && rec.vault), locked: !(save.cgems && save.cgems[o.color]) }); return true;
+  }
+  return false;
+}
+// crystal crates exist only once you own their colored gem; otherwise they are faint outlines
+function filterCrystals(L) {
+  const own = save.cgems || {};
+  L.cghosts = L.crates.filter(c => c.kind.startsWith('cr_') && !own[c.kind.slice(3)]);
+  L.crates = L.crates.filter(c => !(c.kind.startsWith('cr_') && !own[c.kind.slice(3)]));
+}
+// T-U-C-K letters: four per level, placed automatically on open, reachable ground
+function placeLetters(L, rec) {
+  if (L.def.boss) return;
+  const R = seeded(L.id.charCodeAt(0) * 131 + L.n * 7 + L.id.length), chars = ['T', 'U', 'C', 'K'];
+  const used = [];
+  const busy = (x, z) => {
+    for (const c of L.crates) if (Math.abs(c.z - z) < 1.3 && Math.abs(c.x - x) < 1.0) return true;
+    for (const c of L.cghosts) if (Math.abs(c.z - z) < 1.3 && Math.abs(c.x - x) < 1.0) return true;
+    for (const it of L.items) if (it.type !== 'gem' && Math.abs(it.z - z) < 1.2 && Math.abs(it.x - x) < 1.0) return true;
+    for (const e of L.ents) if (Math.abs(e.z - z) < 1.2) return true;
+    for (const list of [L.gates, L.walls, L.spikes, L.logs, L.herds, L.blades]) for (const g of list) if (Math.abs(g.z - z) < 1.6) return true;
+    for (const list of [L.mounds, L.glyphs, L.signs, L.checks, L.totems, L.geysers, L.boulders]) for (const g of list) if (Math.abs(g.z - z) < 1.2 && Math.abs(g.x - x) < 1.2) return true;
+    for (const r of L.rollers) if (z > r.z1 - 1 && z < r.z0 + 1) return true;
+    for (const u of used) if (Math.abs(u - z) < 4) return true;
+    return false;
+  };
+  const fracs = [0.2, 0.42, 0.63, 0.83];
+  fracs.forEach((f, i) => {
+    const target = Math.floor(L.n * f);
+    for (let tries = 0; tries < 40; tries++) {
+      const z = clamp(target + (tries % 2 ? 1 : -1) * Math.floor(tries / 2), 3, L.n - 4) + 0.5;
+      const s = L.segs[Math.floor(z)], s2 = L.segs[Math.floor(z) + 1], s0 = L.segs[Math.floor(z) - 1];
+      if (!s || s.type === 'pit' || s.type === 'quick' || (s.type === 'water' && L.ride !== 'raft') || s.w < 3) continue;
+      if (!s2 || !s0 || s2.h !== s.h || s0.h !== s.h || s2.type === 'pit' || s0.type === 'pit') continue;
+      let xs;
+      if (L.ride === 'hog' || L.reverse) xs = [-1.4, 0, 1.4]; else xs = [-(s.w / 2 - 0.7), 0, s.w / 2 - 0.7];
+      const x = xs[Math.floor(R() * 3)];
+      if (busy(x, z)) continue;
+      const up = (i === 1 || i === 3) && !L.reverse && L.ride !== 'raft';
+      L.items.push({ type: 'letter', ch: chars[i], x, z, y: s.h + 0.45 + (up ? 1.1 : 0.15), ghost: !!(rec && rec.sticker) });
+      used.push(z); break;
+    }
+  });
+  L.letterCount = L.items.filter(it => it.type === 'letter').length;
+}
+
+// ---------------------------------------------------------------- hazard update
+function updateExt2(dt) {
+  const p = P;
+  for (const B of LV.boulders) {
+    if (Math.abs(B.z - p.z) > 16) continue;
+    const c = (gameT + B.phase) % B.period;
+    if (c < 1.0) B.hit = false;
+    if (c >= 1.0 && !B.hit) {
+      B.hit = true; SFX.thud(); if (Math.abs(B.z - p.z) < 8) shake(2.5); puff3(B.x, B.base + 0.3, B.z, 16, LV.th.bg === 'snow' ? '#ffffff' : '#c8a070', 4, 0.6);
+      if (p.faint <= 0 && Math.hypot(p.x - B.x, p.z - B.z) < 0.85 && p.y < B.base + 1.2) hurtPlayer(B.x, B.z - 0.5);
+    }
+  }
+  for (const R of LV.rollers) {
+    if (Math.abs(R.z0 - p.z) > 22) continue;
+    const b = R.t; R.t += dt;
+    if (Math.floor(b / R.period) !== Math.floor(R.t / R.period)) { R.logs.push({ z: R.z0, rot: 0 }); AU.noise(0.3, 0.06, 90); }
+    for (const l of R.logs) { l.z -= 3.6 * dt; l.rot += dt * 8; if (p.faint <= 0 && Math.abs(l.z - p.z) < 0.35 && p.y < R.base + 0.5) hurtPlayer(p.x, l.z + 1); }
+    R.logs = R.logs.filter(l => l.z > R.z1);
+  }
+  for (const B of LV.blades) {
+    const s = segAt(B.z), hw = s ? s.w / 2 - 0.4 : 1.6;
+    B.x = Math.sin(gameT * 1.7 + B.phase) * hw;
+    if (p.faint <= 0 && Math.abs(p.z - B.z) < 0.35 && Math.abs(p.x - B.x) < 0.5 && p.y < B.base + 1.3) hurtPlayer(B.x, p.z - 1);
+  }
+  for (const G of LV.geysers) {
+    if (Math.abs(G.z - p.z) > 20) continue;
+    const c = (gameT + G.phase) % G.period;
+    G.on = c < 1.1; G.warn = c > G.period - 0.8;
+    if (G.on && Math.random() < 0.9) particles.push({ x: G.x + rand(-0.25, 0.25), y: G.base + rand(0, 0.5), z: G.z + rand(-0.25, 0.25), vx: rand(-0.4, 0.4), vy: rand(5, 8), vz: 0, life: 0.7, max: 0.7, col: Math.random() < 0.5 ? '#ffffff' : '#c8e8ff', g: 2 });
+    if (G.warn && Math.random() < 0.4) particles.push({ x: G.x + rand(-0.3, 0.3), y: G.base + 0.05, z: G.z + rand(-0.3, 0.3), vx: 0, vy: 1.2, vz: 0, life: 0.3, max: 0.3, col: '#c8e8ff', g: 0 });
+    if (G.on && p.faint <= 0 && Math.hypot(p.x - G.x, p.z - G.z) < 0.6 && p.y < G.base + 0.6 && p.vy <= 0.5) { p.vy = 15; p.onGround = false; p.superT = 1.0; p.dive = false; SFX.sjump(); AU.noise(0.4, 0.08, 800); }
+  }
+}
+function drawExtObjects2(add) {
+  for (const B of LV.boulders) add(B.z, () => {
+    const c = (gameT + B.phase) % B.period;
+    if (c < 1.0) {
+      const q = proj(B.x, B.base + 0.02, B.z); if (q) { bx.fillStyle = 'rgba(20,10,30,' + (0.2 + 0.5 * c) + ')'; bx.beginPath(); bx.ellipse(q.x, q.y, (0.3 + 0.4 * c) * q.s, (0.1 + 0.14 * c) * q.s, 0, 0, 7); bx.fill(); }
+      billboard(LV.th.bg === 'snow' ? SPR.rockSnow : SPR.rock, B.x, B.base + 7 * (1 - c * c), B.z, 0.9);
+    } else if (c < 1.5) billboard(LV.th.bg === 'snow' ? SPR.rockSnow : SPR.rock, B.x, B.base - (c - 1) * 1.6, B.z, 0.9, 1 - (c - 1) * 2);
+  });
+  for (const R of LV.rollers) for (const l of R.logs) add(l.z, () => { const s = segAt(l.z), hw = s ? s.w / 2 : 2; shadow(0, l.z, R.base, 0.6); drawBox(-hw + 0.1, hw - 0.1, R.base, R.base + 0.5, l.z - 0.25, l.z + 0.25, Math.floor(l.rot) % 2 ? '#b07a3a' : '#8a5a2a', '#5a3a1a', SPR.logTex); });
+  for (const B of LV.blades) add(B.z, () => {
+    const top = proj(0, B.base + 3.6, B.z), bot = proj(B.x || 0, B.base + 1.0, B.z);
+    if (top && bot) { bx.strokeStyle = '#3a3040'; bx.lineWidth = Math.max(1, Math.round(0.05 * bot.s)); bx.beginPath(); bx.moveTo(top.x, top.y); bx.lineTo(bot.x, bot.y); bx.stroke(); }
+    billboard(SPR.blade, B.x || 0, B.base + 0.15, B.z, 0.9);
+  });
+  for (const G of LV.geysers) add(G.z, () => {
+    const q = proj(G.x, G.base + 0.02, G.z); if (q) { bx.fillStyle = G.warn ? '#c8e8ff' : '#5a6a8a'; bx.beginPath(); bx.ellipse(q.x, q.y, 0.45 * q.s, 0.15 * q.s, 0, 0, 7); bx.fill(); bx.fillStyle = INK; bx.beginPath(); bx.ellipse(q.x, q.y, 0.25 * q.s, 0.08 * q.s, 0, 0, 7); bx.fill(); }
+    if (G.on) { const a = proj(G.x - 0.3, G.base, G.z), b = proj(G.x + 0.3, G.base + 4.2, G.z); if (a && b) { bx.globalAlpha = 0.55; bx.fillStyle = '#e8f4ff'; bx.fillRect(Math.round(a.x), Math.round(b.y), Math.max(2, Math.round(b.x - a.x)), Math.round(a.y - b.y)); bx.globalAlpha = 1; } }
+  });
+  for (const c of LV.cghosts) add(c.z, () => { const col = CG[c.kind.slice(3)][0]; bx.strokeStyle = col; bx.globalAlpha = 0.6 + Math.sin(gameT * 3) * 0.25; bx.lineWidth = 2; for (const yy of [c.y, c.y + 0.8]) { const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => proj(c.x + a * 0.4, yy, c.z + b * 0.4)); if (pts.some(q => !q)) continue; bx.beginPath(); pts.forEach((q, k) => k ? bx.lineTo(q.x, q.y) : bx.moveTo(q.x, q.y)); bx.closePath(); bx.stroke(); } bx.globalAlpha = 1; });
+}
+function drawExtItem(it, bob) {
+  if (it.type === 'letter') { billboard(SPR.letter[it.ch], it.x, it.y - 0.3 + bob, it.z, 0.55, it.ghost ? 0.45 : 1); return true; }
+  if (it.type === 'cgem') { const pp = billboard(SPR.cgem[it.color], it.x, it.y - 0.3 + bob, it.z, 0.6, it.ghost ? 0.45 : 1); if (pp && Math.sin(gameT * 5 + it.z) > 0.6) { bx.fillStyle = '#ffffff'; bx.fillRect(Math.round(pp.x - 0.15 * pp.s), Math.round(pp.y - 0.5 * pp.s), 2, 2); } return true; }
+  if (it.type === 'vault') { billboard(SPR.vault[it.color], it.x, it.y - 0.45, it.z, 0.6, it.ghost || it.locked ? 0.5 : 1); return true; }
+  return false;
+}
+function collectExt(it) {
+  if (it.type === 'letter') {
+    P.letters = P.letters || {}; P.letters[it.ch] = true; SFX.idol(); puff3(it.x, it.y, it.z, 14, '#ffd23a', 3, 0.6, 2); popup3(it.x, it.y + 0.6, it.z, it.ch + '!', '#ffd23a');
+    if (['T', 'U', 'C', 'K'].every(c => P.letters[c])) { P.gotSticker = true; toast = { text: 'T-U-C-K!', sub: 'Sticker earned for the museum!', t: 2.4 }; SFX.win(); }
+    return true;
+  }
+  if (it.type === 'cgem') { P.gotCgem = it.color; SFX.map(); SFX.win(); shake(2); puff3(it.x, it.y, it.z, 30, CG[it.color][0], 4, 1.0, 3); toast = { text: it.color.toUpperCase() + ' GEM!', sub: it.ghost ? 'Already found' : 'A ' + it.color + ' crystal path will appear on another island!', t: 3 }; return true; }
+  if (it.type === 'vault') { if (it.locked) { it.taken = false; return true; } P.gems += 25; P.gotVault = true; SFX.win(); puff3(it.x, it.y, it.z, 30, '#ffd23a', 4, 1.0, 3); popup3(it.x, it.y + 0.7, it.z, 'GEM VAULT! +25', '#ffd23a'); return true; }
+  return false;
+}
+function updateShieldbug(e, dt) {
+  const p = P, s = segAt(e.z), hw = s ? s.w / 2 - 0.4 : 1.6, dx = p.x - e.x, dz = p.z - e.z;
+  if (Math.hypot(dx, dz) < 4) { e.dir = dx > 0 ? 1 : -1; e.x += e.dir * 0.7 * dt; e.z += Math.sign(dz) * 0.5 * dt; }
+  else { e.x += e.dir * e.speed * dt; if (e.x > hw) { e.x = hw; e.dir = -1; } if (e.x < -hw) { e.x = -hw; e.dir = 1; } }
+  e.x = clamp(e.x, -hw, hw); e.y = s && s.type !== 'pit' ? s.h : e.y;
+}
+// returns true if the shield beetle handled this contact
+function shieldContact(e, d, yOver, attacking) {
+  const p = P; if (!e.shield) return false;
+  if (p.dive && d < 1.0) { p.dive = false; p.vy = 9; damageEnemy(e, 1); SFX.stomp(); if (!e.dead) killEnemy(e); return true; }
+  if (attacking && d < 1.1 && yOver && !p.hitSet.has(e)) { p.hitSet.add(e); SFX.clink(); puff3(e.x, e.y + 0.4, e.z, 6, '#ffffff', 2, 0.3); popup3(e.x, e.y + 1, e.z, 'CLANG!', '#c8d0e0'); if (p.dashT > 0) { p.dashT = 0; p.vx = -p.dashDX * 4; p.vz = -p.dashDZ * 4; } return true; }
+  if (d < e.r + p.r && yOver) { if (p.vy < -1 && p.y > e.y + e.h * 0.5) { p.vy = 8; SFX.clink(); popup3(e.x, e.y + 1, e.z, 'POUNCE IT!', '#ffd23a'); } else if (!attacking) hurtPlayer(e.x, e.z); return true; }
+  return attacking && d < 1.1;
+}
+
+// ---------------------------------------------------------------- museum
+let museumScroll = 0;
+function openMuseum() { state = 'museum'; stateT = 0; SFX.select(); }
+function updateMuseum(dt) { if (stateT > 0.3 && (pressed.enter || pressed.pause || pressed.jump || pressed.museum || clickPt)) { state = 'map'; SFX.select(); } }
+function museumStats() {
+  const st = { pieces: 0, piecesT: 0, idols: 0, idolsT: 0, relics: 0, relicsT: 0, badges: 0, badgesT: 0, stickers: 0, stickersT: 0, vaults: 0, levels: [] };
+  for (const R of REGIONS) for (const n of R.nodes) {
+    if (!n.level) continue; const inf = levelInfo(R, n.level), rec = save.levels[n.level] || {}, def = R.levels[n.level];
+    st.idolsT += inf.idols; st.idols += (rec.idols || []).filter(Boolean).length;
+    if (inf.maps) { st.piecesT++; if (rec.map) st.pieces++; }
+    if (!def.boss) { st.relicsT++; if (rec.relic) st.relics++; st.stickersT++; if (rec.sticker) st.stickers++; }
+    if (inf.crates) { st.badgesT++; if (rec.allCrates) st.badges++; }
+    if (rec.vault) st.vaults++;
+    if (!def.boss) st.levels.push({ code: R.expedition + '-' + (n.bonus ? 'S' : (R.nodes.filter(o => o.level && !o.bonus).indexOf(n) + 1)), th: themeFor(R, def), got: !!rec.sticker, done: !!rec.done });
+  }
+  return st;
+}
+function drawMuseum() {
+  const g = bx; g.fillStyle = '#2a1a30'; g.fillRect(0, 0, BW, BH);
+  for (let y = 0; y < BH; y += 16) { g.fillStyle = y % 32 ? '#33203a' : '#2e1c35'; g.fillRect(0, y, BW, 16); }
+  g.fillStyle = '#5a3a22'; for (const y of [86, 150, 214]) { g.fillRect(8, y, BW - 16, 4); g.fillStyle = '#8a5a3a'; g.fillRect(8, y, BW - 16, 1); g.fillStyle = '#5a3a22'; }
+}
+function drawMuseumUI() {
+  const st = museumStats(), sp = spiritTotals();
+  ui("TUCK'S MUSEUM", VW / 2, 34, 20, '#ffd23a', 'center');
+  // relics + colored gems + vaults
+  ui('RELICS', 40, 84, 10, '#c8c0e0');
+  REGIONS.forEach((R, i) => { const boss = R.nodes.find(n => n.boss), got = boss && levelDone(boss.level); ctx.globalAlpha = got ? 1 : 0.2; icon(SPR.bossRelic[R.id] || SPR.bossRelic.jungle, 40 + i * 70, 100, 4); ctx.globalAlpha = 1; ui(got ? R.relic.toUpperCase() : '???', 72 + i * 70, 150, 6, got ? '#ffffff' : '#8a80a8', 'center', false); });
+  ui('COLORED GEMS', 300, 84, 10, '#c8c0e0');
+  ['red', 'blue', 'green'].forEach((k, i) => { const got = save.cgems && save.cgems[k]; ctx.globalAlpha = got ? 1 : 0.2; icon(SPR.cgem[k], 300 + i * 56, 100, 5); ctx.globalAlpha = 1; });
+  ui('GEM VAULTS ' + st.vaults + '/3', 590, 84, 10, '#c8c0e0'); ['red', 'blue', 'green'].forEach((k, i) => { icon(SPR.vault[k], 590 + i * 58, 104, 3); });
+  ui('POWERS', 790, 84, 10, '#c8c0e0'); const pw = Object.keys(save.powers || {}); ui(pw.length ? pw.map(k => POWER_NAMES[k]).join(' + ') : 'NONE YET', 790, 112, 8, pw.length ? '#ffd23a' : '#8a80a8');
+  // counts row
+  const rows = [[SPR.map.r, 'ATLAS PIECES', st.pieces, st.piecesT], [SPR.idol.r, 'GOLDEN IDOLS', st.idols, st.idolsT], [SPR.spiritGem, 'SPIRIT GEMS', sp.got, sp.total], [SPR.relic || SPR.watch, 'SUN RELICS', st.relics, st.relicsT], [SPR.crateTex.crate, 'CRATE BADGES', st.badges, st.badgesT], [SPR.letter.T, 'STICKERS', st.stickers, st.stickersT]];
+  rows.forEach(([img, name, a, b], i) => { const x = 30 + (i % 3) * 310, y = 196 + Math.floor(i / 3) * 56; icon(img, x, y, 3); ui(name, x + 56, y + 14, 10, '#ffffff'); ui(a + '/' + b, x + 56, y + 38, 12, a >= b && b > 0 ? '#ffd23a' : '#c8c0e0'); });
+  // sticker book
+  ui('STICKER BOOK  (FIND T-U-C-K IN A LEVEL)', VW / 2, 330, 10, '#ffd23a', 'center');
+  st.levels.forEach((L, i) => {
+    const cols = 12, x = 40 + (i % cols) * 74, y = 350 + Math.floor(i / cols) * 70;
+    ctx.fillStyle = INK; ctx.fillRect(x - 2, y - 2, 64, 58);
+    ctx.fillStyle = L.got ? L.th.path : '#3a2a4a'; ctx.fillRect(x, y, 60, 54);
+    if (L.got) { ctx.fillStyle = L.th.edge || '#ffffff'; ctx.fillRect(x, y + 40, 60, 14); icon(SPR.tuck.idle[0].r, x + 12, y + 2, 1.1); }
+    ui(L.code, x + 30, y + 47, 8, L.got ? INK : '#8a80a8', 'center', false);
+  });
+  ui('GEMS IN THE BANK: ' + save.gems + '      ENTER: BACK TO MAP', VW / 2, VH - 16, 10, '#c8c0e0', 'center');
+}
+
+function extHint() {
+  const p = P;
+  for (const c of LV.cghosts) if (Math.abs(c.z - p.z) < 3 && Math.abs(c.x - p.x) < 2.5) { const k = c.kind.slice(3); return 'A ' + k.toUpperCase() + ' crystal path! Find the ' + k.toUpperCase() + ' GEM on another island and these crystals turn solid. A gem vault waits at the top.'; }
+  return null;
 }
 
 
@@ -1895,19 +2925,20 @@ function buildIslandBase(reg) {
     let coast = false; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if ((g[ty + dy] || [])[tx + dx] === 'sea') coast = true;
     if (coast) g[ty][tx] = 'sand';
   }
-  const desert = reg.mapStyle === 'desert', bossN = reg.nodes.find(n => n.boss), oasisN = reg.nodes.find(n => n.oasis);
+  const desert = reg.mapStyle === 'desert', snow = reg.mapStyle === 'snow', raftN = reg.nodes.find(n => n.level && reg.levels[n.level] && reg.levels[n.level].ride === 'raft'), bossN = reg.nodes.find(n => n.boss), oasisN = reg.nodes.find(n => n.oasis);
   for (let ty = 0; ty < TH; ty++) for (let tx = 0; tx < TW; tx++) {
     if (g[ty][tx] !== 'grass') continue;
     const cx = tx * 16 + 8 - MM, cy = ty * 16 + 8 - MM;
     if (cy < 120 && R() < 0.75) g[ty][tx] = 'mount';
-    else if (!desert && Math.hypot(cx - 182, cy - 442) < 46 && R() < 0.7) g[ty][tx] = 'swamp';
+    else if (!desert && !snow && Math.hypot(cx - 182, cy - 442) < 46 && R() < 0.7) g[ty][tx] = 'swamp';
+    else if (raftN && Math.abs(cx - raftN.x - Math.sin(cy * 0.05) * 10) < 9 && Math.abs(cy - raftN.y) < 70) g[ty][tx] = 'water';
     else if (oasisN && Math.hypot(cx - oasisN.x, cy - oasisN.y) < 26) g[ty][tx] = 'water';
     else if (oasisN && Math.hypot(cx - oasisN.x, cy - oasisN.y) < 50 && R() < 0.6) g[ty][tx] = 'palm';
     else if (bossN && Math.hypot(cx - bossN.x, cy - bossN.y) < 44 && R() < 0.55) g[ty][tx] = 'ruin';
-    else if (R() < (desert ? 0.22 : 0.38)) g[ty][tx] = desert ? (R() < 0.5 ? 'cactus' : 'rock') : 'tree';
+    else if (R() < (desert ? 0.22 : 0.38)) g[ty][tx] = desert ? (R() < 0.5 ? 'cactus' : 'rock') : snow && R() < 0.3 ? 'rock' : 'tree';
   }
   // river (jungle only)
-  if (!desert) { let rx = 9; for (let ty = 7; ty < TH - 4; ty++) { rx = clamp(rx + (R() < 0.33 ? -1 : R() < 0.5 ? 1 : 0), 7, TW - 8); if (g[ty][rx] !== 'sea') g[ty][rx] = 'water'; } }
+  if (!desert && !snow) { let rx = 9; for (let ty = 7; ty < TH - 4; ty++) { rx = clamp(rx + (R() < 0.33 ? -1 : R() < 0.5 ? 1 : 0), 7, TW - 8); if (g[ty][rx] !== 'sea') g[ty][rx] = 'water'; } }
   for (const [nx, ny] of nodes) { const tx = Math.floor(nx / 16), ty = Math.floor(ny / 16); for (let y = ty - 1; y <= ty + 1; y++) for (let x = tx - 1; x <= tx + 1; x++) if (g[y] && g[y][x] && g[y][x] !== 'sea' && g[y][x] !== 'sand' && !(oasisN && g[y][x] === 'water' && Math.hypot(x * 16 + 8 - MM - oasisN.x, y * 16 + 8 - MM - oasisN.y) < 20 && !(Math.abs(x * 16 + 8 - MM - oasisN.x) < 10 && Math.abs(y * 16 + 8 - MM - oasisN.y) < 10))) g[y][x] = 'grass'; }
   const tile = (fn) => { const c = mkCanvas(16, 16); fn(c.getContext('2d')); return c; };
   const px = (gg, x, y, col, w, h) => { gg.fillStyle = col; gg.fillRect(x, y, w || 1, h || 1); };
@@ -1929,6 +2960,15 @@ function buildIslandBase(reg) {
     palm: tile(gg => { px(gg, 0, 0, '#e8c078', 16, 16); px(gg, 7, 6, '#8a5a2a', 2, 9); px(gg, 2, 3, '#2f9a48', 12, 4); px(gg, 4, 2, '#5fd070', 8, 2); }),
     ruin: tile(gg => { px(gg, 0, 0, '#e8c078', 16, 16); for (let s = 0; s < 5; s++) px(gg, 2 + s, 13 - s * 2, s % 2 ? '#d8b070' : '#c89850', 12 - s * 2, 2); }),
     water: tile(gg => { px(gg, 0, 0, '#3ac0e8', 16, 16); px(gg, 2, 4, '#8ae8ff', 4, 1); px(gg, 9, 10, '#8ae8ff', 4, 1); })
+  });
+  if (snow) Object.assign(T_, {
+    grass: tile(gg => { px(gg, 0, 0, '#eef4fc', 16, 16); px(gg, 2, 5, '#d0dcee', 5, 1); px(gg, 9, 11, '#d0dcee', 5, 1); px(gg, 4, 6, '#ffffff', 3, 1); }),
+    tree: tile(gg => { px(gg, 0, 0, '#eef4fc', 16, 16); px(gg, 7, 11, '#6a4a2a', 2, 4); px(gg, 5, 7, '#2a7a5a', 6, 4); px(gg, 6, 4, '#2a7a5a', 4, 4); px(gg, 7, 1, '#2a7a5a', 2, 3); px(gg, 6, 4, '#ffffff', 2, 1); px(gg, 5, 7, '#ffffff', 2, 1); }),
+    mount: tile(gg => { px(gg, 0, 0, '#eef4fc', 16, 16); px(gg, 1, 6, '#7a8ab0', 14, 10); px(gg, 4, 2, '#8a9ac0', 8, 5); px(gg, 5, 0, '#ffffff', 6, 5); px(gg, 9, 6, '#5a6a90', 5, 10); }),
+    rock: tile(gg => { px(gg, 0, 0, '#eef4fc', 16, 16); px(gg, 4, 8, '#8a9ab8', 8, 5); px(gg, 5, 7, '#ffffff', 6, 2); px(gg, 10, 9, '#5a6a88', 2, 4); }),
+    water: tile(gg => { px(gg, 0, 0, '#a8e4ff', 16, 16); px(gg, 2, 4, '#ffffff', 5, 1); px(gg, 9, 10, '#ffffff', 4, 1); px(gg, 3, 11, '#8ad0f4', 3, 1); }),
+    sand: tile(gg => { px(gg, 0, 0, '#d8e4f4', 16, 16); px(gg, 4, 6, '#b8c8e0', 2, 1); px(gg, 11, 11, '#b8c8e0', 2, 1); }),
+    ruin: tile(gg => { px(gg, 0, 0, '#eef4fc', 16, 16); px(gg, 3, 6, '#8ad0f4', 3, 9); px(gg, 10, 4, '#8ad0f4', 3, 11); px(gg, 2, 5, '#ffffff', 5, 2); px(gg, 9, 3, '#ffffff', 5, 2); })
   });
   const full = mkCanvas(TW * 16, TH * 16), fg = full.getContext('2d');
   for (let ty = 0; ty < TH; ty++) for (let tx = 0; tx < TW; tx++) fg.drawImage(T_[g[ty][tx]], tx * 16, ty * 16);
@@ -1996,9 +3036,11 @@ function updateMap(dt) {
     for (const o of mapNeighbors(M.reg, M.node)) { const vx = o.x - M.node.x, vy = o.y - M.node.y, d = Math.hypot(vx, vy); const s = (vx * dx + vy * dy) / d; if (s > bs) { bs = s; best = o; } }
     if (best) { M.path = [M.node, best]; M.seg = 0; M.segT = 0; SFX.select(); }
   }
+  if (pressed.museum) { openMuseum(); return; }
   if (pressed.enter || pressed.jump) enterNode();
   if (clickPt) {
     const cp = clickPt;
+    if (cp.x < 108 && cp.y > 118 && cp.y < 140) { openMuseum(); return; }
     if (cp.y > BH - 32 && cp.x > BW - 100) enterNode();
     else for (const n of M.reg.nodes) {
       if (!nodeUnlocked(M.reg, n) || (n.reqPieces && M.bonusFog > 0)) continue;
@@ -2015,7 +3057,7 @@ function enterNode() {
 let mapSky = null;
 function drawMap() {
   const M = MAP, reg = M.reg, tex = mapTexture(reg);
-  const mst = reg.mapStyle === 'desert' ? 'desert' : 'jungle'; if (!mapSky || mapSky.st !== mst) { mapSky = makeSky(Object.assign({}, THEMES.jungle, THEMES[mst])); mapSky.st = mst; }
+  const mst = reg.mapStyle === 'desert' ? 'desert' : reg.mapStyle === 'snow' ? 'snow' : 'jungle'; if (!mapSky || mapSky.st !== mst) { mapSky = makeSky(Object.assign({}, THEMES.jungle, THEMES[mst])); mapSky.st = mst; }
   bx.drawImage(mapSky.sky, 0, -60);
   const off = -Math.floor((M.cam.x * 0.6) % 512 + 512) % 512;
   bx.drawImage(mapSky.layers[0].cv, off, MHOR - 226); bx.drawImage(mapSky.layers[0].cv, off + 512, MHOR - 226);
@@ -2074,7 +3116,7 @@ function drawMapUI() {
   panel(mx - 10, my - 30, mw + 20, mh + 54, '#2a1a40', '#ffd23a'); ui('ISLAND MAP', mx + mw / 2, my - 14, 8, '#ffd23a', 'center');
   ctx.imageSmoothingEnabled = false; ctx.drawImage(tex, mx, my, mw, mh);
   const k = mw / tex.width, nx = nextNode(reg);
-  for (const n of reg.nodes) { if (n.reqPieces && (!nodeUnlocked(reg, n) || M.bonusFog > 0)) continue; const x = mx + (n.x + MM) * k, y = my + (n.y + MM) * k, un = nodeUnlocked(reg, n), dn = n.level && levelDone(n.level); ctx.fillStyle = INK; ctx.fillRect(Math.round(x - 4), Math.round(y - 4), 8, 8); ctx.fillStyle = n.airship ? '#ee3a52' : !un ? '#8a8aa0' : dn ? '#4fcf5a' : n.boss ? '#ee3a52' : n.bonus ? '#ffd23a' : '#ff9a3a'; ctx.fillRect(Math.round(x - 3), Math.round(y - 3), 6, 6); if (n === nx && Math.floor(M.t * 3) % 2) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.strokeRect(Math.round(x - 6), Math.round(y - 6), 12, 12); } }
+  for (const n of reg.nodes) { if (n.reqPieces && (!nodeUnlocked(reg, n) || M.bonusFog > 0)) continue; const x = mx + (n.x + MM) * k, y = my + (n.y + MM) * k, un = nodeUnlocked(reg, n), dn = n.level && levelDone(n.level); ctx.fillStyle = INK; ctx.fillRect(Math.round(x - 4), Math.round(y - 4), 8, 8); ctx.fillStyle = n.airship ? '#ee3a52' : !un ? '#8a8aa0' : dn ? '#4fcf5a' : n.boss ? '#ee3a52' : n.bonus ? '#ffd23a' : '#ff9a3a'; ctx.fillRect(Math.round(x - 3), Math.round(y - 3), 6, 6); if (n.level && un) { const inf = levelInfo(reg, n.level), rr = save.levels[n.level]; if (inf.spirit && !(rr && rr.spirit) && hasPower(inf.need)) { ctx.fillStyle = '#c87aff'; ctx.fillRect(Math.round(x + 2), Math.round(y - 8), 5, 5); } } if (n === nx && Math.floor(M.t * 3) % 2) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.strokeRect(Math.round(x - 6), Math.round(y - 6), 12, 12); } }
   { const x = mx + (M.pos.x + MM) * k, y = my + (M.pos.y + MM) * k; ctx.fillStyle = INK; ctx.fillRect(Math.round(x - 3), Math.round(y - 9), 6, 6); ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(x - 2), Math.round(y - 8), 4, 4); }
   ui('ORANGE = NEW  GREEN = DONE', mx + mw / 2, my + mh + 11, 6, '#e8e0ff', 'center', false);
   panel(VW / 2 - 330, 6, 660, 52, '#2a1a40', '#ffd23a');
@@ -2083,6 +3125,9 @@ function drawMapUI() {
   panel(8, 66, 200, 76, '#2a1a40', '#8ff6ff');
   ui('ATLAS ' + pcs.got + '/' + pcs.total, 108, 88, 10, '#8ff6ff', 'center'); ui('PIECES COLOR THE MAP', 108, 150, 7, '#8ff6ff', 'center', false);
   for (let i = 0; i < pcs.total; i++) { ctx.globalAlpha = zoneRevealed(reg, i) ? 1 : 0.2; icon(SPR.map.r, 24 + i * 34, 102, 2); } ctx.globalAlpha = 1;
+  { const sp = spiritTotals(); panel(8, 168, 200, 64, '#2a1a40', '#c87aff'); icon(SPR.spiritGem, 22, 180, 2); ui(sp.got + '/' + sp.total, 64, 194, 12, '#f0d8ff');
+    const pw = Object.keys(save.powers || {}); ui(pw.length ? pw.map(k => POWER_NAMES[k]).join(' + ') : 'NO POWERS YET', 108, 218, 7, pw.length ? '#ffd23a' : '#8a80a8', 'center', false); }
+  panel(8, 238, 200, 40, '#5a2a8a', '#ffd23a'); ui('T: MUSEUM', 108, 259, 11, '#ffd23a', 'center');
   const idl = regionIdols(reg);
   panel(VW - 208, 66, 200, 76, '#2a1a40', '#ffd23a');
   icon(SPR.gem[0].r, VW - 188, 80, 2); ui('' + save.gems, VW - 166, 92, 12, '#ffffff');
@@ -2096,6 +3141,10 @@ function drawMapUI() {
       const info = levelInfo(reg, n.level), rec = save.levels[n.level], parts = [];
       if (info.idols) parts.push('IDOLS ' + (rec ? rec.idols.filter(Boolean).length : 0) + '/' + info.idols);
       if (info.maps) parts.push(rec && rec.map ? 'ATLAS PIECE FOUND' : 'ATLAS PIECE HIDDEN');
+      if (info.spirit) parts.push(rec && rec.spirit ? 'SPIRIT GEM FOUND' : hasPower(info.need) ? 'SPIRIT GEM HERE!' : 'SPIRIT GEM (NEEDS ' + POWER_NAMES[info.need] + ')');
+      if (info.letters) parts.push(rec && rec.sticker ? 'STICKER' : 'T-U-C-K');
+      if (info.cgem) parts.push((save.cgems && save.cgems[info.cgem] ? '' : '? ') + info.cgem.toUpperCase() + ' GEM');
+      if (info.vault) parts.push(save.cgems && save.cgems[info.vault] ? (rec && rec.vault ? 'VAULT OPENED' : info.vault.toUpperCase() + ' PATH OPEN!') : info.vault.toUpperCase() + ' PATH LOCKED');
       if (info.crates) parts.push('CRATES ' + (rec ? rec.crates || 0 : 0) + '/' + info.crates + (rec && rec.allCrates ? ' BADGE!' : ''));
       if (rec && rec.bestTime) parts.push('BEST ' + fmtTime(rec.bestTime) + (rec.relic ? ' RELIC!' : ''));
       else if (rec && rec.done && !n.boss) parts.push('TIME TRIAL OPEN');
@@ -2125,13 +3174,15 @@ function drawLevelUI() {
   const info = levelInfo(curReg, LV.id), rec = save.levels[LV.id];
   for (let i = 0; i < info.idols; i++) { const got = P.gotIdols[i], had = rec && rec.idols[i]; ctx.globalAlpha = got ? 1 : had ? 0.5 : 0.2; icon(SPR.idol.r, 346 + i * 26, 22, 2); }
   if (info.maps) { ctx.globalAlpha = P.gotMap ? 1 : rec && rec.map ? 0.5 : 0.2; icon(SPR.map.r, 352 + info.idols * 26, 24, 2); }
+  if (info.spirit) { ctx.globalAlpha = P.gotSpirit ? 1 : rec && rec.spirit ? 0.5 : 0.2; icon(SPR.spiritGem, 352 + info.idols * 26 + (info.maps ? 30 : 0), 26, 2); }
   ctx.globalAlpha = 1;
+  if (LV.letterCount) { for (const [i, ch] of ['T', 'U', 'C', 'K'].entries()) { ctx.globalAlpha = P.letters && P.letters[ch] ? 1 : 0.22; icon(SPR.letter[ch], 14 + i * 30, 74, 2); } ctx.globalAlpha = 1; }
   if (P.trial) { panel(VW / 2 - 90, 74, 180, 44, '#2a1a40', P.trial.t <= LV.relicTime ? '#ffd23a' : '#8a8aa0'); ui(fmtTime(P.trial.t), VW / 2, 97, 14, P.trial.t <= LV.relicTime ? '#ffd23a' : '#ffffff', 'center'); }
   const ready = P.echoCD <= 0; panel(VW - 118, 8, 110, 60, '#2a1a40', ready ? '#8ff6ff' : '#55556e');
   ui('ECHO L', VW - 63, 30, 10, ready ? '#8ff6ff' : '#8a8aa0', 'center');
   ctx.fillStyle = '#55556e'; ctx.fillRect(VW - 100, 44, 74, 8); ctx.fillStyle = ready ? '#8ff6ff' : '#4f8aa0'; ctx.fillRect(VW - 100, 44, 74 * (1 - Math.max(0, P.echoCD) / 4.5), 8);
   if (LV.boss && LV.boss.state !== 'sleep' && LV.boss.state !== 'dead') {
-    const B = LV.boss; ui(B.type === 'sphinx' ? 'SPHINX GUARDIAN' : 'TOTEM COLOSSUS', VW / 2, 92, 12, '#ffffff', 'center');
+    const B = LV.boss; ui(B.type === 'sphinx' ? 'SPHINX GUARDIAN' : B.type === 'yeti' ? 'FROSTFANG YETI' : 'TOTEM COLOSSUS', VW / 2, 92, 12, '#ffffff', 'center');
     ctx.fillStyle = INK; ctx.fillRect(VW / 2 - 184, 104, 368, 16); ctx.fillStyle = '#5effa0'; ctx.fillRect(VW / 2 - 180, 108, 360 * Math.max(0, B.hp) / B.maxHp, 8);
   }
   for (const s of LV.signs) if (s.text && P.z > s.z - 1.5 && P.z < s.z + 3.5) {
@@ -2139,6 +3190,8 @@ function drawLevelUI() {
     panel(VW / 2 - w / 2, VH - h - 12, w, h, '#2a1a40', '#ffd23a');
     lines.forEach((l, i) => ui(l, VW / 2, VH - h + 14 + i * 22, 12, '#fff2d0', 'center'));
   }
+  if (LV.hint && !LV.signs.some(s => s.text && P.z > s.z - 1.5 && P.z < s.z + 3.5)) { const lines = wrapUI(LV.hint, 560, 12), h = 36 + lines.length * 22, w = 600; panel(VW / 2 - w / 2, VH - h - 12, w, h, '#2a1a40', '#c87aff'); lines.forEach((l, i) => ui(l, VW / 2, VH - h + 14 + i * 22, 12, '#f0d8ff', 'center')); }
+  if (P.superInv > 0) { panel(VW / 2 - 110, 74, 220, 40, '#2a1a40', '#ffd23a'); ui('INVINCIBLE ' + Math.ceil(P.superInv), VW / 2, 95, 12, Math.floor(gameT * 8) % 2 ? '#ffd23a' : '#4ff0d0', 'center'); }
   if (toast) { const a = clamp(toast.t, 0, 1) * clamp((3 - toast.t) * 3 + 1, 0, 1); ctx.globalAlpha = a; ui(toast.text.toUpperCase(), VW / 2, 120, 26, '#ffd23a', 'center'); if (toast.sub) ui(toast.sub, VW / 2, 160, 12, '#ffffff', 'center'); ctx.globalAlpha = 1; }
   if (P.mapFlash > 0) { P.mapFlash -= 1 / 60; ctx.globalAlpha = clamp(P.mapFlash, 0, 1); icon(SPR.map.r, VW / 2 - 42, 180, 6); ui('LOST ATLAS PIECE!', VW / 2, 278, 20, '#8ff6ff', 'center'); ctx.globalAlpha = 1; }
   if (P.faint > 0) { ctx.fillStyle = 'rgba(10,4,20,' + clamp((1.8 - P.faint) * 0.6, 0, 0.6) + ')'; ctx.fillRect(0, 0, VW, VH); ui('OOF! BACK TO THE TOTEM...', VW / 2, VH / 2, 16, '#ffffff', 'center'); }
@@ -2162,12 +3215,12 @@ function drawTitleUI() {
   if (has) ui(newGameConfirm > 0 ? 'PRESS N AGAIN TO ERASE PROGRESS' : 'N: NEW GAME', VW / 2, 252, 10, newGameConfirm > 0 ? '#ff8a8a' : '#c8c0e0', 'center');
   ctx.fillStyle = 'rgba(26,16,40,0.88)'; ctx.fillRect(0, 474, VW, 70);
   ui('ARROWS MOVE  SPACE JUMP  J TAIL SPIN  K POUNCE  L ECHO', VW / 2, 494, 10, '#ffd23a', 'center');
-  ui('SUPER LEAP: K THEN SPACE   DIG: JUMP, THEN K ONTO SAND', VW / 2, 518, 10, '#c8c0e0', 'center');
+  ui(hasPower('djump') ? 'SUPER LEAP: K THEN SPACE   DOUBLE JUMP: SPACE TWICE' : 'SUPER LEAP: K THEN SPACE   DIG: JUMP, THEN K ONTO SAND', VW / 2, 518, 10, '#c8c0e0', 'center');
 }
 function updateTitle(dt) {
   titleScene(dt);
   if (newGameConfirm > 0) newGameConfirm -= dt;
-  if (pressed.newgame && Object.keys(save.levels).length) { if (newGameConfirm > 0) { save = freshSave(); writeSave(); newGameConfirm = 0; SFX.select(); } else newGameConfirm = 3; }
+  if (pressed.newgame && Object.keys(save.levels).length) { if (newGameConfirm > 0) { save = freshSave(); writeSave(); setGolden(false); newGameConfirm = 0; SFX.select(); } else newGameConfirm = 3; }
   if (pressed.enter || pressed.jump || clickPt) { SFX.select(); P = null; openMap(save.region, save.node); }
 }
 function drawCompleteUI() {
@@ -2179,16 +3232,20 @@ function drawCompleteUI() {
   ui(ci.boss ? 'GUARDIAN DEFEATED!' : ci.bonus ? 'SHRINE CONQUERED!' : 'LEVEL CLEAR!', VW / 2, 110, 20, '#ffd23a', 'center');
   ui(ci.name.toUpperCase(), VW / 2, 146, 12, '#c8c0e0', 'center');
   icon(SPR.gem[Math.floor(gameT * 6) % 4].r, VW / 2 - 160, 176, 3); ui('GEMS  ' + ci.gems, VW / 2 - 120, 190, 14, '#ffffff');
+  if (ci.letterCount) { ['T', 'U', 'C', 'K'].forEach((ch, i) => { ctx.globalAlpha = a * (ci.letters[ch] ? 1 : 0.2); icon(SPR.letter[ch], VW / 2 + 90 + i * 34, 172, 3); }); ctx.globalAlpha = a; if (ci.newSticker) ui('NEW STICKER!', VW / 2 + 158, 226, 8, '#ffd23a', 'center'); }
+  if (ci.newCgem) ui(ci.newCgem.toUpperCase() + ' GEM! A CRYSTAL PATH OPENED ON ANOTHER ISLAND', VW / 2, 412, 8, CG[ci.newCgem][0], 'center');
   if (ci.crateTotal) { icon(SPR.crateTex.crate, VW / 2 - 162, 216, 2); ui('CRATES  ' + ci.crates + '/' + ci.crateTotal, VW / 2 - 120, 232, 14, ci.badge ? '#ffd23a' : '#ffffff'); }
   if (ci.idolsTotal) { for (let i = 0; i < ci.idolsTotal; i++) { ctx.globalAlpha = a * (i < ci.idolsHave ? 1 : 0.2); icon(SPR.idol.r, VW / 2 - 160 + i * 36, 260, 3); } ctx.globalAlpha = a; ui(ci.idolsHave + '/' + ci.idolsTotal + ' IDOLS', VW / 2 + 10, 282, 12, '#ffffff'); }
   if (ci.map) { ctx.globalAlpha = a * (ci.mapHave ? 1 : 0.2); icon(SPR.map.r, VW / 2 - 162, 312, 3); ctx.globalAlpha = a; ui(ci.mapHave ? (ci.newMap ? 'NEW ATLAS PIECE!' : 'ATLAS PIECE FOUND') : 'ATLAS PIECE HIDDEN', VW / 2 - 110, 330, 12, ci.newMap ? '#8ff6ff' : '#ffffff'); }
+  if (ci.hasSpirit) { ctx.globalAlpha = a * (ci.spirit ? 1 : 0.2); icon(SPR.spiritGem, VW / 2 + 140, 314, 3); ctx.globalAlpha = a; if (ci.newSpirit) ui('SPIRIT GEM!', VW / 2 + 160, 360, 8, '#e0a8ff', 'center'); }
   let y = 374;
   if (ci.time != null) { ui('TIME ' + fmtTime(ci.time) + (ci.relicNow ? '  SUN RELIC!' : '  (RELIC ' + fmtTime(ci.relicTime) + ')'), VW / 2, 352, 12, ci.relicNow ? '#ffd23a' : '#c8c0e0', 'center'); y = 380; }
   if (ci.newBadge) { ui('CRATE BADGE EARNED!', VW / 2, y, 12, '#ffd23a', 'center'); y += 24; }
   if (ci.reveal) ui('THE ATLAS IS COMPLETE!', VW / 2, y, 12, '#8ff6ff', 'center');
   else if (ci.newMap) ui('NEW LAND WILL APPEAR ON THE MAP', VW / 2, y, 10, '#8ff6ff', 'center');
-  else if (ci.boss) ui('THE AIRSHIP DOCK IS OPEN', VW / 2, y, 12, '#ffd23a', 'center');
+  else if (ci.boss) ui(ci.dock ? 'THE AIRSHIP DOCK IS OPEN' : 'EXPEDITION COMPLETE!', VW / 2, y, 12, '#ffd23a', 'center');
   if (Math.sin(gameT * 5) > -0.3) ui('PRESS ENTER', VW / 2, 444, 12, '#ffffff', 'center');
+  if (ci.newPower || ci.golden) { const t = ci.golden ? 'GOLDEN TUCK UNLOCKED!' : 'NEW POWER: ' + POWER_NAMES[ci.newPower] + '!'; panel(VW / 2 - 290, 8, 580, 54, '#5a2a8a', '#ffd23a'); ui(t, VW / 2, 36, 16, Math.floor(gameT * 6) % 2 ? '#ffd23a' : '#ffffff', 'center'); }
   ctx.globalAlpha = 1;
 }
 const PAUSE_OPTS = ['RESUME', 'RESTART LEVEL', 'BACK TO MAP'];
@@ -2204,6 +3261,7 @@ function drawPauseUI() {
   ui('PAUSED', VW / 2, 180, 32, '#ffd23a', 'center');
   PAUSE_OPTS.forEach((o, i) => ui((i === pauseSel ? '> ' : '') + o + (i === pauseSel ? ' <' : ''), VW / 2, 250 + i * 50, 16, i === pauseSel ? '#ffffff' : '#8a80a8', 'center'));
   ui('M: SOUND ' + (AU.muted ? 'OFF' : 'ON'), VW / 2, 420, 10, '#8a80a8', 'center');
+  const pw = Object.keys(save.powers || {}); if (pw.length) ui('POWERS: ' + pw.map(k => POWER_NAMES[k]).join(', '), VW / 2, 460, 10, '#ffd23a', 'center');
 }
 
 // =====================================================================
@@ -2217,11 +3275,15 @@ function tick(dt) {
   if (state === 'title') updateTitle(dt);
   else if (state === 'map') updateMap(dt);
   else if (state === 'level') { if (paused) updatePause(); else if (pressed.pause) { paused = true; pauseSel = 0; } else updateLevel(dt); }
+  else if (state === 'bonus') updateBonus(dt);
+  else if (state === 'museum') updateMuseum(dt);
   else if (state === 'complete') {
     for (const q of particles) { q.vy -= q.g * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; q.life -= dt; }
     if (stateT > 0.6 && (pressed.enter || pressed.jump || clickPt)) {
       const ev = completeInfo, reg = curReg; openMap(reg.id, LV.id);
-      if (ev.boss && ev.firstClear) MAP.banner = { text: reg.relic.toUpperCase() + ' RECOVERED! THE AIRSHIP DOCK IS OPEN.', t: 3.5 };
+      if (ev.golden) MAP.banner = { text: 'EVERY SPIRIT GEM FOUND! TUCK NOW HAS GOLDEN FUR.', t: 4.5 };
+      else if (ev.newPower) MAP.banner = { text: 'TUCK LEARNED ' + POWER_NAMES[ev.newPower] + '! ' + (ev.newPower === 'djump' ? 'Press JUMP again in the air. Tall purple pillars in old levels hide Spirit Gems.' : 'POUNCE in the air to slam down. It cracks gold-marked stones and knocks out enemies around you.'), t: 6 };
+      else if (ev.boss && ev.firstClear) MAP.banner = { text: reg.relic.toUpperCase() + (ev.dock ? ' RECOVERED! THE AIRSHIP DOCK IS OPEN.' : ' RECOVERED! YOU CONQUERED FROSTFANG PEAKS!'), t: 3.5 };
       else if (ev.newMap && !ev.reveal) { const p = regionPieces(reg); MAP.banner = { text: 'ATLAS PIECE ' + p.got + ' OF ' + p.total + ' ADDED. NEW LAND REVEALED!', t: 3 }; }
     }
   }
@@ -2231,6 +3293,8 @@ function tick(dt) {
 function render() {
   bx.setTransform(1, 0, 0, 1, 0, 0); bx.globalAlpha = 1; pending = [];
   if (state === 'map') drawMap();
+  else if (state === 'bonus' && BN) drawBonus();
+  else if (state === 'museum') drawMuseum();
   else if (LV && P) drawLevel3D();
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(buf, 0, 0, VW, VH);
@@ -2238,6 +3302,8 @@ function render() {
   else if (state === 'map') drawMapUI();
   else if (state === 'level') { drawLevelUI(); if (paused) drawPauseUI(); }
   else if (state === 'complete') drawCompleteUI();
+  else if (state === 'bonus' && BN) drawBonusUI();
+  else if (state === 'museum') drawMuseumUI();
 }
 function frame(now) {
   let dt = (now - last) / 1000; last = now; if (dt > 0.1) dt = 0.1;
@@ -2245,7 +3311,7 @@ function frame(now) {
   try { render(); } catch (e) { console.error(e); }
   requestAnimationFrame(frame);
 }
-buildSprites(); buildExtraSprites(); buildMoreSprites();
+buildSprites(); buildExtraSprites(); buildMoreSprites(); buildExtSprites(); buildExt2Sprites(); if (save.golden) setGolden(true);
 SPR.mflag = strSprite(['.kooooo', '.koooooo', '.kooooo.', '.k......', '.k......', '.k......', '.k......', 'kkk.....'], { k: '#5a3424', o: '#ff9a3a' }, INK);
 SPR.mflagG = strSprite(['.kgggggg', '.kgwgwgg', '.kgggggg', '.k......', '.k......', '.k......', '.k......', 'kkk.....'], { k: '#5a3424', g: '#4fcf5a', w: '#ffffff' }, INK);
 SPR.mlock = strSprite(['..ggg..', '.g...g.', '.g...g.', 'yyyyyyy', 'yyykyyy', 'yyykyyy', 'yyyyyyy'], { g: '#8a8aa0', y: '#c8a040', k: INK }, INK);
@@ -2257,7 +3323,7 @@ requestAnimationFrame(frame);
 window.TLA = {
   manual: false, keys, pressed, step(n) { for (let i = 0; i < (n || 1); i++) tick(STEP); },
   get state() { return state; }, get P() { return P; }, get LV() { return LV; }, get MAP() { return MAP; }, get completeInfo() { return completeInfo; }, get cam() { return cam; },
-  startLevel: (id, r) => startLevel(regionById(r || (id[0] === 'd' ? 'desert' : 'jungle')), id), openMap, render, save: () => save, setSave: (s) => { save = Object.assign(freshSave(), s); writeSave(); }
+  startLevel: (id, r) => startLevel(regionById(r || (id[0] === 'd' ? 'desert' : id[0] === 'f' ? 'frost' : 'jungle')), id), get BN() { return BN; }, openMap, render, save: () => save, setSave: (s) => { save = Object.assign(freshSave(), s); writeSave(); setGolden(!!save.golden); }
 };
 
 
